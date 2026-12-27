@@ -82,6 +82,13 @@ const CHAPTERS: Chapter[] = [
   },
 ];
 
+/**
+ * Dijalankan saat HTML dibaca, sebelum hidrasi: pada kunjungan baru ke beranda, header langsung
+ * transparan di atas foto pembuka. Saat muat ulang atau kembali, posisi scroll dipulihkan browser,
+ * jadi keadaan header diserahkan ke mesin film.
+ */
+const HERO_BOOT = `try{var n=performance.getEntriesByType("navigation")[0];if((!n||n.type==="navigate")&&!matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.dataset.film="hero"}catch(e){}`;
+
 export function Film() {
   const t = useT();
   const href = useHref();
@@ -167,6 +174,8 @@ export function Film() {
 
   return (
     <section className="film" id="top" ref={section} aria-label={t("Dari biji sampai cangkir", "From bean to cup")}>
+      {/* Header langsung dalam keadaan pembuka sejak cat pertama, sebelum mesin film menyala. */}
+      <script dangerouslySetInnerHTML={{ __html: HERO_BOOT }} />
       <div className="film-stage" ref={stage} data-chapter="hero" data-layout="split">
         <picture>
           <source media="(orientation: portrait)" srcSet="/film/hero-sm.webp" />

@@ -497,9 +497,15 @@ html[data-film="story"] .header {
   align-items: center;
   gap: 18px;
   width: 100%;
-  max-width: 1320px;
+  max-width: 1240px;
   margin-inline: auto;
   padding-inline: var(--pad);
+  transition: max-width 0.5s cubic-bezier(0.22, 0.7, 0.2, 1);
+}
+
+/* Selama film, header selebar layar supaya sejajar dengan teks film; di luar itu sejajar dengan isi halaman. */
+html[data-film] .header-in {
+  max-width: 100%;
 }
 
 .brand {
