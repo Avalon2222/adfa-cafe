@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 import { useHref, useT } from "./Lang";
 import { Film as Engine, sceneStart, TIMELINE, TOTAL } from "@/film/engine";
 import type { FilmState } from "@/film/engine";
-import { glideTo } from "@/lib/nav";
+import { glideTo, registerFilm } from "@/lib/nav";
 import "./film.css";
 
 type Chapter = { id: string; label: [string, string]; title: [string, string]; body: [string, string]; facts: { k: [string, string]; v: [string, string]; live?: "dose" | "time" | "yield" }[] };
@@ -116,7 +116,7 @@ export function Film() {
       style.setProperty("--ww", `${state.window.w.toFixed(1)}px`);
       style.setProperty("--wh", `${state.window.h.toFixed(1)}px`);
       style.setProperty("--p", (state.p / TOTAL).toFixed(4));
-      style.setProperty("--hero", Math.max(0, 1 - state.p / 0.34).toFixed(3));
+      style.setProperty("--hero", state.hero.toFixed(3));
       if (stageEl.dataset.layout !== state.layout) stageEl.dataset.layout = state.layout;
 
       let chapter: string;
@@ -128,7 +128,7 @@ export function Film() {
         stageEl.dataset.chapter = chapter;
       }
 
-      const header = state.p >= TOTAL - 0.002 ? "" : state.scene === 0 && state.morph < 0.55 ? "hero" : "story";
+      const header = state.past ? "" : state.scene === 0 && state.morph < 0.55 ? "hero" : "story";
       if (header !== lastHeader) {
         lastHeader = header;
         if (header) root.dataset.film = header;
@@ -154,7 +154,9 @@ export function Film() {
       },
     });
     engine.current = film;
+    const unregister = registerFilm(film);
     return () => {
+      unregister();
       film.destroy();
       engine.current = null;
       delete root.dataset.film;

@@ -34,6 +34,11 @@ const LAST_HOLD = 0.2;
 /** Jendela film mulai mengecil setelah separuh adegan pembuka. */
 const MORPH_FROM = 0.42;
 const MORPH_TO = 0.92;
+/** Judul pembuka memudar di sepertiga pertama satuan layar. */
+const HERO_FADE = 0.34;
+/** Lama lompatan dari satu bagian film ke bagian lain, dalam milidetik. */
+const LEAP_MS = 620;
+const LEAP_IMAGE_MS = 420;
 
 export type Layout = "split" | "stack";
 export type Rect = { x: number; y: number; w: number; h: number; r: number };
@@ -46,9 +51,16 @@ export type FilmState = {
   t: number;
   /** 0 = film memenuhi layar, 1 = film sudah menjadi jendela. */
   morph: number;
+  /** Seberapa jelas judul pembuka terlihat, 1 sampai 0. */
+  hero: number;
+  /** Guliran sudah melewati film: panggungnya mulai naik meninggalkan layar. */
+  past: boolean;
   layout: Layout;
   window: Rect;
 };
+
+/** Lompatan: gambar lama melebur ke gambar tujuan sambil jendela film menyesuaikan ukurannya. */
+type Leap = { scene: number; frame: number; morph: number; hero: number; start: number; imageAt: number };
 
 type Scene = {
   id: SceneId;
@@ -96,6 +108,10 @@ export class Film {
   private last = 0;
   private raf = 0;
   private visible = true;
+  private asleep = false;
+  /** Posisi film dikunci dan tidak mengikuti guliran, dipakai saat halaman digulir melewati film. */
+  private held = false;
+  private leap: Leap | null = null;
   private dead = false;
   private drawn = false;
   private dpr = 1;
@@ -138,8 +154,8 @@ export class Film {
     window.addEventListener("scroll", this.onScroll, { passive: true });
     this.observer = new IntersectionObserver(
       (entries) => {
-        this.visible = entries.some((entry) => entry.isIntersecting);
-        if (this.visible) this.kick();
+        this.visible = entries[entries.length - 1]!.isIntersecting;
+        this.kick();
       },
       { rootMargin: "200px 0px" },
     );
@@ -166,18 +182,76 @@ export class Film {
 
   /** Posisi guliran (dalam piksel halaman) tempat sebuah adegan dimulai. */
   scrollFor(p: number): number {
-    const runway = this.section.offsetHeight - this.stage.offsetHeight;
-    return this.section.offsetTop + (Math.min(TOTAL, Math.max(0, p)) / TOTAL) * runway;
+    const { start, end } = this.range();
+    return start + (Math.min(TOTAL, Math.max(0, p)) / TOTAL) * (end - start);
   }
 
   private readScroll(): number {
-    const runway = this.section.offsetHeight - this.stage.offsetHeight;
-    if (runway <= 0) return 0;
-    return Math.min(TOTAL, Math.max(0, ((window.scrollY - this.section.offsetTop) / runway) * TOTAL));
+    return this.positionAt(window.scrollY);
+  }
+
+  /** Rentang guliran film di halaman: dari panggung menempel sampai panggung dilepas. */
+  range(): { start: number; end: number } {
+    const start = this.section.offsetTop;
+    return { start, end: start + Math.max(0, this.section.offsetHeight - this.stage.offsetHeight) };
+  }
+
+  /**
+   * Mengunci film. Tanpa posisi, gambar yang sekarang ditahan. Dengan posisi guliran, film langsung
+   * menampilkan bagian itu: melebur halus kalau sedang terlihat, seketika kalau di luar layar.
+   */
+  hold(scroll?: number) {
+    this.held = true;
+    if (scroll === undefined) {
+      this.target = this.pos;
+      return;
+    }
+    this.goto(this.positionAt(scroll));
+  }
+
+  /** Film kembali mengikuti guliran halaman. */
+  release() {
+    if (!this.held) return;
+    this.held = false;
+    const wanted = this.readScroll();
+    if (Math.abs(wanted - this.pos) > 0.05) this.goto(wanted);
+    else this.target = wanted;
+    this.kick();
+  }
+
+  /** Berpindah ke sebuah posisi tanpa memutar adegan di antaranya. */
+  private goto(p: number) {
+    const from = this.state(this.pos);
+    if (this.onScreen() && this.drawn && Math.abs(p - this.pos) > 0.02) {
+      this.leap = { scene: from.scene, frame: Math.round(this.frameIndex(from.scene, from.t)), morph: from.morph, hero: from.hero, start: 0, imageAt: 0 };
+    } else {
+      this.leap = null;
+    }
+    this.pos = this.target = p;
+    if (this.leap) {
+      this.kick();
+      return;
+    }
+    const state = this.state(p);
+    this.want(state, 0);
+    this.draw(state, false);
+    this.listener(state);
+    this.kick();
+  }
+
+  private onScreen(): boolean {
+    const rect = this.section.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight;
+  }
+
+  private positionAt(scroll: number): number {
+    const { start, end } = this.range();
+    if (end <= start) return 0;
+    return Math.min(TOTAL, Math.max(0, ((scroll - start) / (end - start)) * TOTAL));
   }
 
   private onScroll() {
-    this.target = this.readScroll();
+    if (!this.held) this.target = this.readScroll();
     this.kick();
   }
 
@@ -198,7 +272,7 @@ export class Film {
       this.canvas.width = width;
       this.canvas.height = height;
     }
-    this.target = this.readScroll();
+    if (!this.held) this.target = this.readScroll();
     this.kick();
   }
 
@@ -230,7 +304,7 @@ export class Film {
   private state(p: number): FilmState {
     const { scene, t } = sceneAt(p);
     const morph = scene === 0 ? smooth((t - MORPH_FROM) / (MORPH_TO - MORPH_FROM)) : 1;
-    return { p, scene, t, morph, layout: this.layout(), window: this.rectAt(morph) };
+    return { p, scene, t, morph, hero: Math.max(0, 1 - p / HERO_FADE), past: this.readScroll() >= TOTAL - 0.002, layout: this.layout(), window: this.rectAt(morph) };
   }
 
   private kick() {
@@ -243,7 +317,18 @@ export class Film {
 
   private frame(now: number) {
     this.raf = 0;
-    if (this.dead || !this.visible) return;
+    if (this.dead) return;
+    if (!this.visible) {
+      // Di luar layar tidak ada yang digambar. Posisinya langsung disamakan supaya saat film
+      // terlihat lagi gambarnya sudah benar, dan header mendapat kabar terakhir.
+      if (this.asleep) return;
+      this.asleep = true;
+      this.leap = null;
+      this.pos = this.target;
+      this.listener(this.state(this.pos));
+      return;
+    }
+    this.asleep = false;
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0.016;
     this.last = now;
     const gap = this.target - this.pos;
@@ -252,10 +337,34 @@ export class Film {
     this.pos = moving ? this.pos + gap * (1 - Math.exp(-dt / 0.085)) : this.target;
     const state = this.state(this.pos);
     this.want(state, gap);
-    this.draw(state, moving);
-    this.listener(state);
+    if (this.leap) this.drawLeap(state, moving, now);
+    else {
+      this.draw(state, moving);
+      this.listener(state);
+    }
     // Saat diam, gambar berikutnya dipicu oleh guliran atau oleh frame yang selesai dimuat.
-    if (moving) this.raf = requestAnimationFrame(this.frame);
+    if (moving || this.leap) this.raf = requestAnimationFrame(this.frame);
+  }
+
+  /** Satu langkah lompatan. Selesai setelah jendelanya sampai dan gambar tujuannya tampil penuh. */
+  private drawLeap(state: FilmState, moving: boolean, now: number) {
+    const leap = this.leap!;
+    if (!leap.start) leap.start = now;
+    const move = smooth((now - leap.start) / LEAP_MS);
+    const mix = (from: number, to: number) => from + (to - from) * move;
+    const morph = mix(leap.morph, state.morph);
+    // Judul pembuka baru muncul setelah teks bab yang lama hampir hilang.
+    const hero = leap.hero + (state.hero - leap.hero) * smooth((move - 0.35) / 0.65);
+    const blended: FilmState = { ...state, morph, hero, window: this.rectAt(morph) };
+    const ready = Boolean(this.nearest(this.scenes[state.scene]!, Math.round(this.frameIndex(state.scene, state.t))));
+    if (ready && !leap.imageAt) leap.imageAt = now;
+    const image = leap.imageAt ? smooth((now - leap.imageAt) / LEAP_IMAGE_MS) : 0;
+    this.draw(blended, moving, { bitmap: this.nearest(this.scenes[leap.scene]!, leap.frame), focus: this.scenes[leap.scene]!.focus, mix: image });
+    this.listener(blended);
+    if (move >= 1 && image >= 1) {
+      this.leap = null;
+      this.evict();
+    }
   }
 
   // ---------- Memuat ----------
@@ -335,12 +444,15 @@ export class Film {
 
   /** Membuang bitmap yang paling jauh dari posisi sekarang kalau memori melewati batas. */
   private evict() {
-    if (this.pixels <= this.budget) return;
+    // Selama lompatan, gambar asalnya masih dipakai walaupun letaknya jauh.
+    if (this.pixels <= this.budget || this.leap) return;
     const { scene: current, t } = sceneAt(this.pos);
     const here = this.frameIndex(current, t);
     const all: { scene: Scene; frame: number; distance: number }[] = [];
     this.scenes.forEach((scene, index) => {
       for (const frame of scene.bitmaps.keys()) {
+        // Gambar pembuka selalu disimpan: klik logo dari mana pun langsung menampilkannya.
+        if (index === 0 && frame === 0) continue;
         const distance = index === current ? Math.abs(frame - here) : 1000 * Math.abs(index - current) + (index < current ? scene.n - frame : frame);
         all.push({ scene, frame, distance });
       }
@@ -378,14 +490,14 @@ export class Film {
     this.ctx.drawImage(bitmap, sx, sy, sw, sh, rect.x * this.dpr, rect.y * this.dpr, rect.w * this.dpr, rect.h * this.dpr);
   }
 
-  private draw(state: FilmState, moving: boolean) {
+  private draw(state: FilmState, moving: boolean, under?: { bitmap: ImageBitmap | null; focus: number; mix: number }) {
     const scene = this.scenes[state.scene]!;
     const f = this.frameIndex(state.scene, state.t);
     const low = Math.floor(f);
     const high = Math.min(scene.n - 1, low + 1);
     const exact = Math.round(f);
     const base = moving ? scene.bitmaps.get(low) || this.nearest(scene, low) : scene.bitmaps.get(exact) || this.nearest(scene, exact);
-    if (!base) return;
+    if (!base && !under?.bitmap) return;
 
     const ctx = this.ctx;
     const rect = state.window;
@@ -398,16 +510,20 @@ export class Film {
       else ctx.rect(rect.x * this.dpr, rect.y * this.dpr, rect.w * this.dpr, rect.h * this.dpr);
       ctx.clip();
     }
-    this.cover(base, rect, scene.focus, 1);
-    const top = scene.bitmaps.get(high);
-    if (moving && top && high !== low && f - low > 0.02) this.cover(top, rect, scene.focus, f - low);
+    const shown = under?.bitmap ? under.mix : 1;
+    if (under?.bitmap) this.cover(under.bitmap, rect, under.focus, 1);
+    if (base && shown > 0) {
+      this.cover(base, rect, scene.focus, shown);
+      const top = scene.bitmaps.get(high);
+      if (moving && top && high !== low && f - low > 0.02) this.cover(top, rect, scene.focus, (f - low) * shown);
 
-    const next = this.scenes[state.scene + 1];
-    const span = TIMELINE[state.scene]!.span;
-    const into = (state.t * span - (span - DISSOLVE)) / DISSOLVE;
-    if (next && into > 0) {
-      const first = next.bitmaps.get(0) || this.nearest(next, 0);
-      if (first) this.cover(first, rect, next.focus, smooth(into));
+      const next = this.scenes[state.scene + 1];
+      const span = TIMELINE[state.scene]!.span;
+      const into = (state.t * span - (span - DISSOLVE)) / DISSOLVE;
+      if (next && into > 0) {
+        const first = next.bitmaps.get(0) || this.nearest(next, 0);
+        if (first) this.cover(first, rect, next.focus, smooth(into) * shown);
+      }
     }
     ctx.restore();
     ctx.globalAlpha = 1;

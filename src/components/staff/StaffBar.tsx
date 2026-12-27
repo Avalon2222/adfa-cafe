@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icon, Mark } from "../Icon";
 import { useHref, useLang, useT } from "../Lang";
-import { switchLang } from "@/lib/i18n";
+import { LangSwitch } from "../LangSwitch";
 import { clock } from "@/lib/time";
 import { resetDemo, useStaffPage, useStore } from "@/lib/useStore";
 
@@ -53,12 +53,7 @@ export function StaffBar() {
         <span className="staffbar-clock mono">{now ? clock(now, lang) : "--.--"}</span>
         <span className="pill pill-amber staffbar-demo">{t("Demo", "Demo")}</span>
         <div className="langs" role="group" aria-label={t("Bahasa", "Language")}>
-          <a href={switchLang(pathname, "id")} aria-current={lang === "id"} hrefLang="id">
-            ID
-          </a>
-          <a href={switchLang(pathname, "en")} aria-current={lang === "en"} hrefLang="en">
-            EN
-          </a>
+          <LangSwitch names={{ id: "ID", en: "EN" }} />
         </div>
         {asking ? (
           <span className="staffbar-ask">

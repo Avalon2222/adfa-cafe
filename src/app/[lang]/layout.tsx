@@ -44,7 +44,6 @@ export default async function RootLayout({ children, params }: { children: React
     <html lang={lang} className={`${display.variable} ${sans.variable} ${mono.variable}`} data-scroll-behavior="smooth">
       <body>
         <LangProvider lang={lang}>{children}</LangProvider>
-        <div id="veil" aria-hidden="true" />
       </body>
     </html>
   );

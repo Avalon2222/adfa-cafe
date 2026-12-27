@@ -63,6 +63,7 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow-x: clip;
+  padding-right: var(--scrollbar, 0px);
 }
 
 h1,
@@ -117,6 +118,16 @@ button {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 6px;
+}
+
+/* Tujuan fokus yang dipindahkan lewat skrip, bukan yang dipilih pengunjung dengan Tab. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Bagian yang memenuhi layar mendarat rata dengan tepi atas, bukan di bawah header. */
+[data-full] {
+  scroll-margin-top: calc((var(--header-h) + 12px) * -1);
 }
 
 ::selection {
@@ -450,6 +461,12 @@ button {
   background: var(--paper-2);
 }
 
+.stepper button[disabled] {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+
 .stepper span {
   text-align: center;
   font-weight: 600;
@@ -460,7 +477,7 @@ button {
 
 .header {
   position: fixed;
-  inset: 0 0 auto 0;
+  inset: 0 var(--scrollbar, 0px) auto 0;
   z-index: 50;
   height: var(--header-h);
   display: flex;
@@ -779,7 +796,7 @@ html[data-film="hero"] .order-pill {
   }
 }
 
-/* ---------- Pindah halaman dan tirai ---------- */
+/* ---------- Pindah halaman ---------- */
 
 .page {
   animation: page-in 0.5s var(--ease) both;
@@ -794,20 +811,6 @@ html[data-film="hero"] .order-pill {
 
 .page-top {
   padding-top: calc(var(--header-h) + clamp(22px, 4vw, 48px));
-}
-
-#veil {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: var(--paper);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}
-
-#veil.on {
-  opacity: 1;
 }
 
 .toast {
@@ -890,6 +893,17 @@ html[data-film="hero"] .order-pill {
   color: #b9aa98;
   font-size: 14px;
   max-width: 44ch;
+}
+
+.footer-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #efe7dc;
+}
+
+.footer-top svg {
+  transform: rotate(180deg);
 }
 
 .footer-bottom {

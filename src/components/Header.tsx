@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Icon, Mark } from "./Icon";
 import { useHref, useLang, useT } from "./Lang";
-import { switchLang } from "@/lib/i18n";
+import { LangSwitch } from "./LangSwitch";
 import { handleAnchorClick } from "@/lib/nav";
 import { openCart } from "@/lib/ui";
 import { useStore } from "@/lib/useStore";
@@ -29,10 +29,11 @@ export function Header() {
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("click", handleAnchorClick);
+    // Fase capture: tautan Next membatalkan klik lebih dulu di fase bubble, jadi harus didahului.
+    document.addEventListener("click", handleAnchorClick, true);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      document.removeEventListener("click", handleAnchorClick);
+      document.removeEventListener("click", handleAnchorClick, true);
     };
   }, []);
 
@@ -52,7 +53,11 @@ export function Header() {
     if (!open) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-      if (event instanceof MouseEvent && (event.target as Element).closest(".sheet, .burger")) return;
+      // Tautan di dalamnya ikut menutup, juga yang hanya menggulir di halaman yang sama.
+      if (event instanceof MouseEvent) {
+        const target = event.target as Element;
+        if (target.closest(".burger") || (target.closest(".sheet") && !target.closest("a"))) return;
+      }
       setOpen(false);
     };
     document.addEventListener("click", close);
@@ -75,7 +80,7 @@ export function Header() {
     <>
       <header className="header" data-site-header data-scrolled={scrolled}>
         <div className="header-in">
-          <Link className="brand" href={bare === "/" ? "#top" : href("/")} aria-label={t("ADFA Cafe, ke beranda", "ADFA Cafe, home")}>
+          <Link className="brand" href={href("/")} aria-label={t("ADFA Cafe, ke beranda", "ADFA Cafe, home")}>
             <Mark />
             ADFA Cafe
           </Link>
@@ -93,12 +98,7 @@ export function Header() {
           <div className="header-right">
             <span className="concept">{t("Proyek konsep", "Concept project")}</span>
             <div className="langs" role="group" aria-label={t("Bahasa", "Language")}>
-              <a href={switchLang(pathname, "id")} aria-current={lang === "id"} hrefLang="id">
-                ID
-              </a>
-              <a href={switchLang(pathname, "en")} aria-current={lang === "en"} hrefLang="en">
-                EN
-              </a>
+              <LangSwitch names={{ id: "ID", en: "EN" }} />
             </div>
             {active && (
               <Link className="order-pill" href={href("/pesanan")}>
@@ -107,7 +107,7 @@ export function Header() {
                 <span className="long">{STATUS[active.status as keyof typeof STATUS][lang === "en" ? 1 : 0]}</span>
               </Link>
             )}
-            <button className="icon-btn" type="button" data-cart-button onClick={() => openCart()} aria-label={t(`Keranjang, ${count} item`, `Cart, ${count} items`)}>
+            <button className="icon-btn" type="button" data-cart-button onClick={() => openCart()} aria-label={t(`Keranjang, ${count} item`, `Cart, ${count} ${count === 1 ? "item" : "items"}`)}>
               <Icon name="bag" />
               {count > 0 && (
                 <span className="badge" data-bump={bump}>
@@ -142,12 +142,7 @@ export function Header() {
           </Link>
           <hr />
           <div className="sheet-langs">
-            <a href={switchLang(pathname, "id")} aria-current={lang === "id"}>
-              Indonesia
-            </a>
-            <a href={switchLang(pathname, "en")} aria-current={lang === "en"}>
-              English
-            </a>
+            <LangSwitch names={{ id: "Indonesia", en: "English" }} />
           </div>
         </div>
       )}

@@ -11,6 +11,7 @@ import { BEANS, MENU, itemById } from "@/content/menu";
 import type { Item, Profile } from "@/content/menu";
 import { site } from "@/content/site";
 import { ringkas, rupiah } from "@/lib/i18n";
+import { glideTo } from "@/lib/nav";
 import { dayOrdersUntil } from "@/lib/seed";
 import { salesOn, summarize, topItems } from "@/lib/stats";
 import { addToCart, busyTables, tableFree } from "@/lib/store";
@@ -369,11 +370,11 @@ export function Space() {
     const element = section.current;
     if (!element) return;
     const run = element.offsetHeight - window.innerHeight;
-    window.scrollTo({ top: element.offsetTop + ((index + 0.5) / SCENES.length) * run, behavior: "smooth" });
+    glideTo(element.offsetTop + ((index + 0.5) / SCENES.length) * run);
   };
 
   return (
-    <section id="ruang" className="space" data-live={live} data-scene={scene} ref={section}>
+    <section id="ruang" className="space" data-full data-live={live} data-scene={scene} ref={section}>
       <div className="space-stage">
         <div className="space-photos" aria-hidden="true">
           {SCENES.map((entry, index) => (
