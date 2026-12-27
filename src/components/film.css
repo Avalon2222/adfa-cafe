@@ -70,6 +70,8 @@
   color: #fff;
   opacity: var(--hero);
   transform: translateY(calc((1 - var(--hero)) * -28px));
+  /* Lapisan sendiri: bayangan judul tidak digambar ulang di tiap frame scroll. */
+  will-change: transform, opacity;
 }
 
 .film-stage:not([data-chapter="hero"]) .hero-copy,

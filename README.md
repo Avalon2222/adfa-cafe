@@ -29,7 +29,7 @@ ADFA Cafe is a concept website for a coffee shop. The home page opens with a scr
 
 Buka kasir atau layar dapur di tab kedua, lalu pesan dari tab pertama. Pesanan pindah antar-tab tanpa dimuat ulang.
 
-<img src="docs/screenshots/05_hp.jpg" width="300" alt="ADFA Cafe di ponsel: film scroll dan menu">
+<img src="docs/screenshots/09_hp_film.jpg" width="300" alt="ADFA Cafe di ponsel: film scroll dan menu">
 
 ## Cara kerjanya
 
