@@ -8,8 +8,8 @@ import { cashSuggestions, defaultOpts, describeOpts, makeLine, totals, unitPrice
 import { qrMatrix, qrPath } from "../src/lib/qr.ts";
 import { dayOrders, dayOrdersUntil, seedReservations } from "../src/lib/seed.ts";
 import { lastDays, salesOn, stockToday, summarize, toCsv, topItems } from "../src/lib/stats.ts";
-import { addReservation, addToCart, busyTables, cancelReservation, checkout, createOrder, emptyState, joinMember, leaveMember, makingSeconds, payOrder, revive, setAutoKitchen, setCartQty, setMeta, setSimulate, setStatus, simulateOrder, tableFree, tick, toggleSoldOut, updateMember } from "../src/lib/store.ts";
-import { addDays, atWib, clock, hoursFor, openState, wib } from "../src/lib/time.ts";
+import { addReservation, addToCart, busyTables, cancelReservation, checkout, createOrder, emptyState, joinMember, leaveMember, makingSeconds, payOrder, replaceCartLine, revive, setAutoKitchen, setCartQty, setMeta, setSimulate, setStatus, simulateOrder, tableFree, tick, toggleSoldOut, updateMember, usedPromo, voidOrder } from "../src/lib/store.ts";
+import { addDays, atWib, clock, hoursFor, openState, pickupSlots, wib } from "../src/lib/time.ts";
 import { localize, ribuan, ringkas, rupiah, switchLang } from "../src/lib/i18n.ts";
 
 const NOW = atWib("2026-12-28", 10, 30); // Senin pagi
@@ -276,4 +276,88 @@ test("data tersimpan: bentuk rusak diganti keadaan kosong", () => {
   assert.equal(revive(JSON.stringify({ v: 2, orders: [] })).ready, true);
   const state = createOrder({ ...emptyState(), ready: true }, { channel: "web", lines: [makeLine("latte", 1)!], mode: "dinein", pay: "qris" }, NOW).state;
   assert.equal(revive(JSON.stringify(state)).orders.length, 1);
+});
+
+test("ambil sendiri: malam hari yang ditawarkan jam pertama besok", () => {
+  const noon = pickupSlots(atWib("2026-12-28", 12, 2));
+  assert.equal(noon.next, false);
+  assert.equal(noon.times[0], "12:20");
+  assert.equal(noon.times.length, 8);
+  const late = pickupSlots(atWib("2026-12-28", 22, 10)); // Senin malam, besok buka 07.00
+  assert.equal(late.next, true);
+  assert.equal(late.times[0], "07:15");
+  const friday = pickupSlots(atWib("2027-01-01", 23, 30)); // besok Sabtu, buka 08.00
+  assert.deepEqual([friday.next, friday.times[0]], [true, "08:15"]);
+  const early = pickupSlots(atWib("2026-12-28", 5, 0));
+  assert.deepEqual([early.next, early.times[0]], [false, "07:15"]);
+});
+
+test("keranjang: satu baris bisa diubah pilihannya di tempat", () => {
+  const latte = itemById("es-latte")!;
+  let state = addToCart(emptyState(), "croissant", 1);
+  state = addToCart(state, "es-latte", 1, defaultOpts(latte));
+  state = addToCart(state, "es-latte", 2, { ...defaultOpts(latte), ukuran: ["besar"] });
+  const plain = state.cart[1]!;
+  const changed = replaceCartLine(state, plain.key, 3, { ...defaultOpts(latte), susu: ["oat"] }, "");
+  assert.equal(changed.cart.length, 3);
+  assert.deepEqual([changed.cart[1]!.qty, changed.cart[1]!.unit], [3, 48000]);
+  // Dibuat sama persis dengan baris lain: jumlahnya digabung.
+  const merged = replaceCartLine(state, plain.key, 1, { ...defaultOpts(latte), ukuran: ["besar"] }, "");
+  assert.equal(merged.cart.length, 2);
+  assert.equal(merged.cart[1]!.qty, 3);
+  assert.equal(replaceCartLine(state, "tidak-ada", 1, {}, ""), state);
+});
+
+test("nomor pesanan tidak kembar walau pesanan lama sudah dibuang dari penyimpanan", () => {
+  let state = emptyState();
+  const numbers = new Set<number>();
+  const mine = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T1", pay: "qris" }, NOW);
+  state = mine.state;
+  numbers.add(mine.order!.no);
+  for (let i = 1; i <= 230; i++) {
+    const made = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T2", pay: "qris", sim: true }, NOW + i * 1000);
+    state = made.state;
+    assert.ok(!numbers.has(made.order!.no), `nomor kembar: ${made.order!.no}`);
+    numbers.add(made.order!.no);
+  }
+  assert.equal(state.orders.length, 160);
+  assert.ok(state.orders.some((order) => order.id === mine.order!.id), "pesanan pengunjung tidak ikut terbuang");
+});
+
+test("promo pesanan pertama hanya sekali, dan kembali berlaku kalau pesanannya batal", () => {
+  let state = setMeta(addToCart(emptyState(), "kopi-susu-aren", 3), { mode: "dinein", table: "T1", promo: "KENALAN" });
+  assert.equal(usedPromo(state, "KENALAN"), false);
+  const first = checkout(state, "qris", NOW);
+  assert.ok(first.order!.discount > 0);
+  assert.equal(usedPromo(first.state, "kenalan"), true);
+  assert.equal(usedPromo(first.state, "RAMEAN"), false);
+  state = setMeta(addToCart(first.state, "kopi-susu-aren", 3), { mode: "dinein", table: "T1", promo: "KENALAN" });
+  assert.equal(checkout(state, "qris", NOW + 60_000).order!.discount, 0);
+  assert.equal(usedPromo(voidOrder(first.state, first.order!.id, NOW + 1000), "KENALAN"), false);
+});
+
+test("pembatalan: stempel ditarik, minuman gratis dikembalikan", () => {
+  let state = joinMember(emptyState(), { name: "Rani", phone: "0812-0000-0000", birthMonth: 5 }, NOW);
+  const before = state.member!;
+  state = setMeta(addToCart(state, "kopi-susu-aren", 2), { mode: "dinein", table: "T1" });
+  const made = checkout(state, "qris", NOW);
+  assert.equal(made.state.member!.lifetime, before.lifetime + 2);
+  const back = voidOrder(made.state, made.order!.id, NOW + 1000);
+  assert.equal(back.orders[0]!.status, "void");
+  assert.deepEqual([back.member!.stamps, back.member!.rewards, back.member!.lifetime], [before.stamps, before.rewards, before.lifetime]);
+  // Membatalkan dua kali tidak menarik stempel dua kali.
+  assert.equal(voidOrder(back, made.order!.id, NOW + 2000), back);
+});
+
+test("pesanan kemarin yang tertinggal ditutup sendiri", () => {
+  let state = setAutoKitchen(emptyState(), false);
+  const evening = atWib("2026-12-28", 21, 30);
+  const paid = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T1", pay: "qris" }, evening);
+  const unpaid = createOrder(paid.state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T2", pay: "nanti" }, evening);
+  const next = createOrder(unpaid.state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "pickup", pickupAt: "07:15", pickupNext: true, pay: "qris" }, evening);
+  state = tick(next.state, atWib("2026-12-29", 7, 0));
+  const status = (id: string) => state.orders.find((order) => order.id === id)!.status;
+  assert.equal(status(paid.order!.id), "done");
+  assert.equal(status(unpaid.order!.id), "void");
+  assert.notEqual(status(next.order!.id), "done", "pesanan untuk pagi ini masih menunggu diambil");
 });

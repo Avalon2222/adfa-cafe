@@ -8,7 +8,8 @@ import type { Allergen, Item } from "@/content/menu";
 import { rupiah } from "@/lib/i18n";
 import { defaultOpts, unitPrice } from "@/lib/pricing";
 import type { Opts } from "@/lib/pricing";
-import { addToCart } from "@/lib/store";
+import { useLayer } from "@/lib/layer";
+import { addToCart, replaceCartLine } from "@/lib/store";
 import { closeProduct, openProduct, toast, useUi } from "@/lib/ui";
 import { update, useStore } from "@/lib/useStore";
 
@@ -24,17 +25,19 @@ function pairings(item: Item): Item[] {
 export function ProductView() {
   const ui = useUi();
   const item = ui.product ? itemById(ui.product) : undefined;
-  return item ? <Sheet key={item.id} item={item} /> : null;
+  return item ? <Sheet key={`${item.id}:${ui.line || ""}`} item={item} lineKey={ui.line} /> : null;
 }
 
-function Sheet({ item }: { item: Item }) {
+/** Layar produk. Dengan `lineKey`, isinya pilihan dari baris keranjang itu dan tombolnya menyimpan perubahan. */
+function Sheet({ item, lineKey }: { item: Item; lineKey: string | null }) {
   const lang = useLang();
   const t = useT();
   const store = useStore();
-  const [opts, setOpts] = useState<Opts>(() => defaultOpts(item));
-  const [qty, setQty] = useState(1);
-  const [note, setNote] = useState("");
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const line = lineKey ? store.cart.find((entry) => entry.key === lineKey) : undefined;
+  const [opts, setOpts] = useState<Opts>(() => line?.opts ?? defaultOpts(item));
+  const [qty, setQty] = useState(line?.qty ?? 1);
+  const [note, setNote] = useState(line?.note ?? "");
+  const layerRef = useRef<HTMLDivElement>(null);
   const soldOut = store.soldOut.includes(item.id);
   const unit = unitPrice(item, opts);
   const category = CATEGORIES.find((entry) => entry.id === item.cat)!;
@@ -43,23 +46,18 @@ function Sheet({ item }: { item: Item }) {
   const previous = siblings[(position - 1 + siblings.length) % siblings.length]!;
   const next = siblings[(position + 1) % siblings.length]!;
 
+  useLayer(layerRef, closeProduct);
+
   useEffect(() => {
-    const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
-    closeRef.current?.focus({ preventScroll: true });
+    if (lineKey) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeProduct();
-      const typing = (event.target as Element).matches?.("input, textarea");
-      if (event.key === "ArrowRight" && !typing) openProduct(next.id);
-      if (event.key === "ArrowLeft" && !typing) openProduct(previous.id);
+      if ((event.target as Element).matches?.("input, textarea")) return;
+      if (event.key === "ArrowRight") openProduct(next.id);
+      if (event.key === "ArrowLeft") openProduct(previous.id);
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      root.style.overflow = before;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [next.id, previous.id]);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lineKey, next.id, previous.id]);
 
   const choose = (groupId: string, choiceId: string) => {
     const group = GROUPS[groupId]!;
@@ -71,29 +69,37 @@ function Sheet({ item }: { item: Item }) {
   };
 
   const add = () => {
+    if (lineKey) {
+      update((state) => replaceCartLine(state, lineKey, qty, opts, note));
+      toast(t("Pesanan di keranjang diperbarui", "Your cart has been updated"));
+      closeProduct();
+      return;
+    }
     update((state) => addToCart(state, item.id, qty, opts, note));
     toast(t(`${qty} × ${item.name.id} masuk keranjang`, `${qty} × ${item.name.en} added to your cart`));
     closeProduct();
   };
 
   return (
-    <div className="pv" role="dialog" aria-modal="true" aria-label={item.name[lang]}>
+    <div className="pv" role="dialog" aria-modal="true" aria-label={item.name[lang]} ref={layerRef}>
       <div className="pv-media">
         <img src={`/menu/${item.id}-l.webp`} alt={item.name[lang]} style={{ objectPosition: `${item.focus[0]}% ${item.focus[1]}%` }} decoding="async" />
-        <div className="pv-nav">
-          <button type="button" onClick={() => openProduct(previous.id)} aria-label={t(`Sebelumnya: ${previous.name.id}`, `Previous: ${previous.name.en}`)}>
-            <Icon name="arrow" style={{ transform: "scaleX(-1)" }} />
-          </button>
-          <span className="mono">
-            {String(position + 1).padStart(2, "0")} / {String(siblings.length).padStart(2, "0")}
-          </span>
-          <button type="button" onClick={() => openProduct(next.id)} aria-label={t(`Berikutnya: ${next.name.id}`, `Next: ${next.name.en}`)}>
-            <Icon name="arrow" />
-          </button>
-        </div>
+        {!lineKey && (
+          <div className="pv-nav">
+            <button type="button" onClick={() => openProduct(previous.id)} aria-label={t(`Sebelumnya: ${previous.name.id}`, `Previous: ${previous.name.en}`)}>
+              <Icon name="arrow" style={{ transform: "scaleX(-1)" }} />
+            </button>
+            <span className="mono">
+              {String(position + 1).padStart(2, "0")} / {String(siblings.length).padStart(2, "0")}
+            </span>
+            <button type="button" onClick={() => openProduct(next.id)} aria-label={t(`Berikutnya: ${next.name.id}`, `Next: ${next.name.en}`)}>
+              <Icon name="arrow" />
+            </button>
+          </div>
+        )}
       </div>
       <div className="pv-panel">
-        <button className="pv-close icon-btn" type="button" ref={closeRef} onClick={closeProduct} aria-label={t("Tutup", "Close")}>
+        <button className="pv-close icon-btn" type="button" onClick={closeProduct} aria-label={t("Tutup", "Close")}>
           <Icon name="close" />
         </button>
         <div className="pv-scroll">
@@ -142,20 +148,22 @@ function Sheet({ item }: { item: Item }) {
             <input className="input" value={note} maxLength={80} onChange={(event) => setNote(event.target.value)} placeholder={t("Contoh: gelasnya dipisah", "E.g. extra hot, sauce on the side")} />
           </label>
 
-          <div className="pv-pair">
-            <p className="label">{t("Sering dipesan bersama", "Often ordered with")}</p>
-            <div>
-              {pairings(item).map((entry) => (
-                <button key={entry.id} type="button" onClick={() => openProduct(entry.id)}>
-                  <img src={`/menu/${entry.id}.webp`} alt="" width={96} height={96} loading="lazy" />
-                  <span>
-                    {entry.name[lang]}
-                    <small className="num">{rupiah(entry.price)}</small>
-                  </span>
-                </button>
-              ))}
+          {!lineKey && (
+            <div className="pv-pair">
+              <p className="label">{t("Sering dipesan bersama", "Often ordered with")}</p>
+              <div>
+                {pairings(item).map((entry) => (
+                  <button key={entry.id} type="button" onClick={() => openProduct(entry.id)}>
+                    <img src={`/menu/${entry.id}.webp`} alt="" width={96} height={96} loading="lazy" />
+                    <span>
+                      {entry.name[lang]}
+                      <small className="num">{rupiah(entry.price)}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <div className="pv-bar">
           <div className="stepper" role="group" aria-label={t("Jumlah", "Quantity")}>
@@ -168,7 +176,7 @@ function Sheet({ item }: { item: Item }) {
             </button>
           </div>
           <button className="btn btn-primary pv-add" type="button" onClick={add} disabled={soldOut}>
-            {soldOut ? t("Habis hari ini", "Sold out today") : `${t("Tambah", "Add")} · ${rupiah(unit * qty)}`}
+            {soldOut ? t("Habis hari ini", "Sold out today") : `${lineKey ? t("Simpan", "Save") : t("Tambah", "Add")} · ${rupiah(unit * qty)}`}
           </button>
         </div>
       </div>

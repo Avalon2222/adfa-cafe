@@ -4,9 +4,9 @@ import { useSyncExternalStore } from "react";
 
 /** Keadaan tampilan yang dipakai lintas komponen: produk yang dibuka, laci keranjang, chat, dan pesan singkat. */
 export type Toast = { id: number; text: string; tone: "ok" | "info" | "warn" };
-type Ui = { product: string | null; cart: boolean; cartStep: "cart" | "details" | "pay"; chat: boolean; toast: Toast | null };
+type Ui = { product: string | null; /** Baris keranjang yang sedang diubah lewat layar produk. */ line: string | null; cart: boolean; cartStep: "cart" | "details" | "pay"; chat: boolean; toast: Toast | null };
 
-let ui: Ui = { product: null, cart: false, cartStep: "cart", chat: false, toast: null };
+let ui: Ui = { product: null, line: null, cart: false, cartStep: "cart", chat: false, toast: null };
 const INITIAL = ui;
 const listeners = new Set<() => void>();
 let toastTimer = 0;
@@ -42,24 +42,34 @@ function popLayer() {
 
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
-    if (ui.product || ui.cart) set({ product: null, cart: false });
+    if (ui.product || ui.cart) set({ product: null, line: null, cart: false });
   });
 }
 
 export function openProduct(id: string) {
   pushLayer("product");
-  set({ product: id, cart: false });
+  set({ product: id, line: null, cart: false });
+}
+
+/** Mengubah pilihan satu baris keranjang. Setelah ditutup, keranjangnya tampil lagi. */
+export function openLine(id: string, key: string) {
+  pushLayer("product");
+  set({ product: id, line: key, cart: false });
 }
 
 export function closeProduct() {
   if (!ui.product) return;
+  if (ui.line) {
+    set({ product: null, line: null, cart: true });
+    return;
+  }
   set({ product: null });
   popLayer();
 }
 
 export function openCart(step: Ui["cartStep"] = "cart") {
   pushLayer("cart");
-  set({ cart: true, cartStep: step, product: null, chat: false });
+  set({ cart: true, cartStep: step, product: null, line: null, chat: false });
 }
 
 export function closeCart() {
@@ -68,7 +78,10 @@ export function closeCart() {
   popLayer();
 }
 
-/** Menutup keranjang tanpa mundur di riwayat, dipakai tepat sebelum pindah halaman. */
+/**
+ * Menutup keranjang tanpa mundur di riwayat, dipakai tepat sebelum pindah halaman. Halaman barunya
+ * dibuka dengan `replace`, menimpa entri milik lapisan ini, supaya tombol Kembali cukup ditekan sekali.
+ */
 export function dismissCart() {
   set({ cart: false, cartStep: "cart" });
 }

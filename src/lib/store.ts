@@ -1,6 +1,6 @@
 import { SLOT_MINUTES, TABLES, tableById, toMinutes } from "../content/floor.ts";
 import { itemById } from "../content/menu.ts";
-import { clampQty, makeLine, STAMPS_PER_REWARD, totals } from "./pricing.ts";
+import { clampQty, findPromo, makeLine, STAMPS_PER_REWARD, totals } from "./pricing.ts";
 import type { Line, Opts } from "./pricing.ts";
 import { dayOrdersUntil, hashText, random, randomLines, seedReservations, daypart } from "./seed.ts";
 import { wib } from "./time.ts";
@@ -24,6 +24,8 @@ export type Order = {
   mode: Mode;
   table: string;
   pickupAt: string;
+  /** Diambil besok: dipesan setelah jam ambil terakhir hari ini. */
+  pickupNext?: boolean;
   name: string;
   note: string;
   lines: Line[];
@@ -53,7 +55,7 @@ export type Reservation = { id: string; code: string; name: string; phone: strin
 export type MemberLog = { at: number; kind: "earn" | "redeem"; n: number; ref: string };
 export type Member = { id: string; name: string; phone: string; birthMonth: number; joinedAt: number; stamps: number; rewards: number; lifetime: number; log: MemberLog[]; photo?: string };
 
-export type CartMeta = { mode: Mode; table: string; pickupAt: string; name: string; note: string; promo: string; redeem: boolean };
+export type CartMeta = { mode: Mode; table: string; pickupAt: string; pickupNext: boolean; name: string; note: string; promo: string; redeem: boolean };
 
 export type State = {
   v: 1;
@@ -73,7 +75,7 @@ export type State = {
 export const STORAGE_KEY = "adfa-cafe:v1";
 const MAX_ORDERS = 160;
 
-export const EMPTY_META: CartMeta = { mode: "dinein", table: "", pickupAt: "", name: "", note: "", promo: "", redeem: false };
+export const EMPTY_META: CartMeta = { mode: "dinein", table: "", pickupAt: "", pickupNext: false, name: "", note: "", promo: "", redeem: false };
 
 export function emptyState(): State {
   return { v: 1, ready: false, orders: [], reservations: [], member: null, cart: [], meta: { ...EMPTY_META }, soldOut: [], shift: { openedAt: 0, float: 500000 }, autoKitchen: true, simulate: true, lastSim: 0 };
@@ -121,6 +123,16 @@ export function setCartQty(state: State, key: string, qty: number): State {
   return { ...state, cart: state.cart.map((line) => (line.key === key ? { ...line, qty: clampQty(qty) } : line)) };
 }
 
+/** Mengganti pilihan satu baris keranjang di tempatnya. Kalau hasilnya sama dengan baris lain, keduanya digabung. */
+export function replaceCartLine(state: State, key: string, qty: number, opts: Opts, note: string): State {
+  const old = state.cart.find((entry) => entry.key === key);
+  const line = old && makeLine(old.itemId, qty, opts, note);
+  if (!old || !line) return state;
+  const twin = state.cart.find((entry) => entry.key === line.key && entry.key !== key);
+  if (twin) return { ...state, cart: state.cart.filter((entry) => entry.key !== key).map((entry) => (entry.key === twin.key ? { ...entry, qty: clampQty(entry.qty + line.qty) } : entry)) };
+  return { ...state, cart: state.cart.map((entry) => (entry.key === key ? line : entry)) };
+}
+
 export function setMeta(state: State, patch: Partial<CartMeta>): State {
   return { ...state, meta: { ...state.meta, ...patch } };
 }
@@ -134,7 +146,21 @@ export function ordersOn(state: State, day: string): Order[] {
 /** Nomor antrean melanjutkan pesanan contoh hari itu, jadi tidak selalu mulai dari 1. */
 function nextNumber(state: State, now: number): number {
   const day = wib(now).key;
-  return dayOrdersUntil(day, now).length + ordersOn(state, day).length + 1;
+  const today = ordersOn(state, day);
+  // Pesanan lama bisa sudah dibuang dari penyimpanan, jadi nomor terakhir ikut diperhitungkan.
+  return Math.max(dayOrdersUntil(day, now).length + today.length, ...today.map((order) => order.no)) + 1;
+}
+
+/** Menjaga penyimpanan tetap ringan: yang dibuang lebih dulu pesanan simulasi yang paling lama. */
+function trimOrders(orders: Order[]): Order[] {
+  if (orders.length <= MAX_ORDERS) return orders;
+  let extra = orders.length - MAX_ORDERS;
+  const kept: Order[] = [];
+  for (let i = orders.length - 1; i >= 0; i--) {
+    if (extra > 0 && orders[i]!.sim) extra -= 1;
+    else kept.unshift(orders[i]!);
+  }
+  return kept.slice(0, MAX_ORDERS);
 }
 
 function creditMember(state: State, order: Order, now: number): State {
@@ -163,6 +189,7 @@ type NewOrder = {
   mode: Mode;
   table?: string;
   pickupAt?: string;
+  pickupNext?: boolean;
   name?: string;
   note?: string;
   promo?: string;
@@ -188,6 +215,7 @@ export function createOrder(state: State, input: NewOrder, now: number): { state
     mode: input.mode,
     table: input.mode === "dinein" ? (input.table || "").slice(0, 4) : "",
     pickupAt: input.mode === "pickup" ? input.pickupAt || "" : "",
+    ...(input.mode === "pickup" && input.pickupNext ? { pickupNext: true } : {}),
     name: (input.name || "").trim().slice(0, 40),
     note: (input.note || "").trim().slice(0, 120),
     lines,
@@ -209,16 +237,22 @@ export function createOrder(state: State, input: NewOrder, now: number): { state
     stamps: member ? sum.stamps : 0,
     sim: Boolean(input.sim),
   };
-  let next: State = { ...state, orders: [order, ...state.orders].slice(0, MAX_ORDERS) };
+  let next: State = { ...state, orders: trimOrders([order, ...state.orders]) };
   if (order.paid) next = creditMember(next, order, now);
   return { state: next, order };
+}
+
+/** Kode untuk pesanan pertama hanya berlaku sekali. Pesanan yang dibatalkan tidak dihitung. */
+export function usedPromo(state: State, code: string): boolean {
+  const promo = findPromo(code);
+  return Boolean(promo?.once && state.orders.some((order) => !order.sim && order.channel === "web" && order.status !== "void" && order.promo === promo.code));
 }
 
 /** Pesanan dari situs: isi keranjang menjadi pesanan, lalu keranjang dikosongkan. */
 export function checkout(state: State, pay: Pay, now: number): { state: State; order: Order | null } {
   const result = createOrder(
     state,
-    { channel: "web", lines: state.cart, mode: state.meta.mode, table: state.meta.table, pickupAt: state.meta.pickupAt, name: state.meta.name, note: state.meta.note, promo: state.meta.promo, redeem: state.meta.redeem, pay, member: Boolean(state.member) },
+    { channel: "web", lines: state.cart, mode: state.meta.mode, table: state.meta.table, pickupAt: state.meta.pickupAt, pickupNext: state.meta.pickupNext, name: state.meta.name, note: state.meta.note, promo: usedPromo(state, state.meta.promo) ? "" : state.meta.promo, redeem: state.meta.redeem, pay, member: Boolean(state.member) },
     now,
   );
   if (!result.order) return result;
@@ -237,6 +271,26 @@ function patchOrder(state: State, id: string, patch: (order: Order) => Order): S
 }
 
 const FLOW: Status[] = ["new", "making", "ready", "done"];
+
+/** Pesanan lunas yang dibatalkan: stempelnya ditarik dan minuman gratis yang terpakai dikembalikan. */
+function refundMember(state: State, order: Order): State {
+  if (!state.member || !order.member || !order.paid || !state.member.log.some((entry) => entry.ref === order.id)) return state;
+  let { stamps, rewards } = state.member;
+  if (order.redeemed) rewards += 1;
+  stamps -= order.stamps;
+  while (stamps < 0 && rewards > 0) {
+    stamps += STAMPS_PER_REWARD;
+    rewards -= 1;
+  }
+  return { ...state, member: { ...state.member, stamps: Math.max(0, stamps), rewards, lifetime: Math.max(0, state.member.lifetime - order.stamps), log: state.member.log.filter((entry) => entry.ref !== order.id) } };
+}
+
+/** Membatalkan pesanan yang belum dibuat. */
+export function voidOrder(state: State, id: string, now: number): State {
+  const order = state.orders.find((entry) => entry.id === id);
+  if (!order || order.status === "void" || order.status === "done") return state;
+  return refundMember(setStatus(state, id, "void", now), order);
+}
 
 /** Memindahkan pesanan ke tahap lain. Kalau ditekan orang, dapur otomatis berhenti untuk pesanan itu. */
 export function setStatus(state: State, id: string, status: Status, now: number, manual = true): State {
@@ -287,12 +341,21 @@ const AUTO_SERVE_SECONDS = 70;
 const AUTO_PICKUP_SECONDS = 140;
 const SIM_EVERY_SECONDS = 38;
 const SIM_MAX_OPEN = 6;
+const STALE_MS = 6 * 60 * 60_000;
+const STALE_NEXT_MS = 18 * 60 * 60_000;
 
 /** Dipanggil tiap detik: memajukan pesanan otomatis, dan sesekali memasukkan pesanan simulasi. */
 export function tick(state: State, now: number, staffOpen = false): State {
   let next = state;
+  const today = wib(now).key;
   for (const order of state.orders) {
-    if (!order.auto || order.status === "done" || order.status === "void") continue;
+    if (order.status === "done" || order.status === "void") continue;
+    // Pesanan kemarin yang tertinggal ditutup: yang lunas dianggap selesai, yang belum dibayar batal.
+    if (order.day !== today && now - order.at > (order.pickupNext ? STALE_NEXT_MS : STALE_MS)) {
+      next = setStatus(next, order.id, order.paid ? "done" : "void", now, false);
+      continue;
+    }
+    if (!order.auto) continue;
     if (order.status === "new" && now - order.at >= AUTO_ACCEPT_SECONDS * 1000) next = setStatus(next, order.id, "making", now, false);
     else if (order.status === "making" && now - order.makingAt >= makingSeconds(order) * 1000) next = setStatus(next, order.id, "ready", now, false);
     else if (order.status === "ready" && now - order.readyAt >= (order.mode === "pickup" ? AUTO_PICKUP_SECONDS : AUTO_SERVE_SECONDS) * 1000) {

@@ -4,14 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../Icon";
 import { useLang, useT } from "../Lang";
 import { Qr } from "../Qr";
+import { Modal } from "./Modal";
 import { TABLES } from "@/content/floor";
 import { CATEGORIES, GROUPS, MENU, itemById } from "@/content/menu";
 import type { CategoryId, Item } from "@/content/menu";
 import { CASHIER, site } from "@/content/site";
-import { rupiah } from "@/lib/i18n";
+import { plural, rupiah } from "@/lib/i18n";
 import { cashSuggestions, clampQty, defaultOpts, describeOpts, makeLine, totals, unitPrice } from "@/lib/pricing";
 import type { Line, Opts } from "@/lib/pricing";
-import { createOrder, nextStatus, ordersOn, payOrder, setStatus } from "@/lib/store";
+import { createOrder, nextStatus, ordersOn, payOrder, setStatus, voidOrder } from "@/lib/store";
 import type { Order, Pay } from "@/lib/store";
 import { clock, longDate, wib } from "@/lib/time";
 import { toast } from "@/lib/ui";
@@ -30,9 +31,9 @@ export const STATUS_LABEL: Record<Order["status"], [string, string]> = {
 const NEXT_LABEL: Record<string, [string, string]> = { making: ["Mulai buat", "Start"], ready: ["Tandai siap", "Mark ready"], done: ["Selesai", "Complete"] };
 const PAY_LABEL: Record<Pay, [string, string]> = { tunai: ["Tunai", "Cash"], qris: ["QRIS", "QRIS"], debit: ["Debit", "Debit"], nanti: ["Belum bayar", "Unpaid"] };
 
-export function modeLabel(order: Pick<Order, "mode" | "table" | "pickupAt">, pick: 0 | 1): string {
+export function modeLabel(order: Pick<Order, "mode" | "table" | "pickupAt" | "pickupNext">, pick: 0 | 1): string {
   if (order.mode === "dinein") return [`Meja ${order.table || "?"}`, `Table ${order.table || "?"}`][pick]!;
-  if (order.mode === "pickup") return [`Ambil ${order.pickupAt.replace(":", ".")}`, `Pick-up ${order.pickupAt}`][pick]!;
+  if (order.mode === "pickup") return [`Ambil ${order.pickupNext ? "besok " : ""}${order.pickupAt.replace(":", ".")}`, `Pick-up ${order.pickupNext ? "tomorrow " : ""}${order.pickupAt}`][pick]!;
   return ["Bawa pulang", "Takeaway"][pick]!;
 }
 
@@ -60,63 +61,60 @@ function Options({ item, onAdd, onClose }: { item: Item; onAdd: (line: Line) => 
   };
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={item.name[lang]}>
-      <button className="modal-scrim" type="button" aria-label={t("Tutup", "Close")} onClick={onClose} />
-      <div className="modal-box">
-        <header className="modal-head">
-          <div>
-            <h2>{item.name[lang]}</h2>
-            <p className="num">{rupiah(unit)}</p>
-          </div>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
-            <Icon name="close" />
-          </button>
-        </header>
-        <div className="modal-body">
-          {item.groups.map((id) => {
-            const group = GROUPS[id]!;
-            return (
-              <fieldset className="pos-group" key={id}>
-                <legend>{group.name[lang]}</legend>
-                <div>
-                  {group.choices.map((choice) => (
-                    <button key={choice.id} type="button" aria-pressed={(opts[id] || []).includes(choice.id)} onClick={() => choose(id, choice.id)}>
-                      {choice.name[lang]}
-                      {choice.price ? <small className="num">+{rupiah(choice.price).replace("Rp ", "")}</small> : null}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            );
-          })}
-          <label className="field">
-            <span>{t("Catatan", "Note")}</span>
-            <input className="input" value={note} maxLength={80} onChange={(event) => setNote(event.target.value)} />
-          </label>
+    <Modal label={item.name[lang]} onClose={onClose}>
+      <header className="modal-head">
+        <div>
+          <h2>{item.name[lang]}</h2>
+          <p className="num">{rupiah(unit)}</p>
         </div>
-        <footer className="modal-foot">
-          <div className="stepper" role="group" aria-label={t("Jumlah", "Quantity")}>
-            <button type="button" onClick={() => setQty((value) => Math.max(1, value - 1))} aria-label={t("Kurangi", "Decrease")}>
-              −
-            </button>
-            <span>{qty}</span>
-            <button type="button" onClick={() => setQty((value) => Math.min(20, value + 1))} aria-label={t("Tambah", "Increase")}>
-              +
-            </button>
-          </div>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => {
-              const line = makeLine(item.id, qty, opts, note);
-              if (line) onAdd(line);
-            }}
-          >
-            {t("Tambah", "Add")} · {rupiah(unit * qty)}
-          </button>
-        </footer>
+        <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="modal-body">
+        {item.groups.map((id) => {
+          const group = GROUPS[id]!;
+          return (
+            <fieldset className="pos-group" key={id}>
+              <legend>{group.name[lang]}</legend>
+              <div>
+                {group.choices.map((choice) => (
+                  <button key={choice.id} type="button" aria-pressed={(opts[id] || []).includes(choice.id)} onClick={() => choose(id, choice.id)}>
+                    {choice.name[lang]}
+                    {choice.price ? <small className="num">+{rupiah(choice.price).replace("Rp ", "")}</small> : null}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          );
+        })}
+        <label className="field">
+          <span>{t("Catatan", "Note")}</span>
+          <input className="input" value={note} maxLength={80} onChange={(event) => setNote(event.target.value)} />
+        </label>
       </div>
-    </div>
+      <footer className="modal-foot">
+        <div className="stepper" role="group" aria-label={t("Jumlah", "Quantity")}>
+          <button type="button" onClick={() => setQty((value) => Math.max(1, value - 1))} aria-label={t("Kurangi", "Decrease")}>
+            −
+          </button>
+          <span>{qty}</span>
+          <button type="button" onClick={() => setQty((value) => Math.min(20, value + 1))} aria-label={t("Tambah", "Increase")}>
+            +
+          </button>
+        </div>
+        <button
+          className="btn btn-primary"
+          type="button"
+          onClick={() => {
+            const line = makeLine(item.id, qty, opts, note);
+            if (line) onAdd(line);
+          }}
+        >
+          {t("Tambah", "Add")} · {rupiah(unit * qty)}
+        </button>
+      </footer>
+    </Modal>
   );
 }
 
@@ -129,60 +127,57 @@ function Payment({ total, onPaid, onClose }: { total: number; onPaid: (method: M
   const ok = method !== "tunai" || cash >= total;
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={t("Pembayaran", "Payment")}>
-      <button className="modal-scrim" type="button" aria-label={t("Tutup", "Close")} onClick={onClose} />
-      <div className="modal-box">
-        <header className="modal-head">
-          <div>
-            <h2>{t("Pembayaran", "Payment")}</h2>
-            <p className="pay-total num">{rupiah(total)}</p>
-          </div>
-          <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
-            <Icon name="close" />
-          </button>
-        </header>
-        <div className="modal-body">
-          <div className="seg seg-block" role="group" aria-label={t("Cara bayar", "Payment method")}>
-            {(["tunai", "qris", "debit"] as Method[]).map((entry) => (
-              <button key={entry} type="button" aria-pressed={method === entry} onClick={() => setMethod(entry)}>
-                {t(PAY_LABEL[entry][0], PAY_LABEL[entry][1])}
-              </button>
-            ))}
-          </div>
-          {method === "tunai" && (
-            <>
-              <label className="field">
-                <span>{t("Uang diterima", "Cash received")}</span>
-                <input className="input pos-cash num" inputMode="numeric" value={cash ? cash.toLocaleString("id-ID") : ""} onChange={(event) => setCash(Math.min(99_999_999, Number(event.target.value.replace(/\D/g, "")) || 0))} />
-              </label>
-              <div className="pos-quick">
-                {cashSuggestions(total).map((amount) => (
-                  <button key={amount} type="button" aria-pressed={cash === amount} onClick={() => setCash(amount)}>
-                    {amount === total ? t("Uang pas", "Exact") : rupiah(amount).replace("Rp ", "")}
-                  </button>
-                ))}
-              </div>
-              <p className="pos-change" data-short={change < 0}>
-                <span>{change < 0 ? t("Kurang", "Short by") : t("Kembalian", "Change")}</span>
-                <b className="num">{rupiah(Math.abs(change))}</b>
-              </p>
-            </>
-          )}
-          {method === "qris" && (
-            <div className="pos-qris">
-              <Qr value={`ADFA CAFE DEMO | ${total} | bukan pembayaran sungguhan`} size={150} label={t("Kode QR simulasi", "Simulated QR code")} />
-              <p>{t("Tunjukkan kode ini ke pembeli. Ini simulasi: tidak ada uang yang berpindah.", "Show this code to the guest. This is a simulation: no money moves.")}</p>
-            </div>
-          )}
-          {method === "debit" && <p className="pos-hint">{t("Masukkan nominal di mesin EDC, minta pembeli menempelkan kartu, lalu tekan tombol di bawah setelah struk EDC keluar.", "Key the amount into the card terminal, have the guest tap their card, then confirm below once the terminal slip prints.")}</p>}
+    <Modal label={t("Pembayaran", "Payment")} onClose={onClose}>
+      <header className="modal-head">
+        <div>
+          <h2>{t("Pembayaran", "Payment")}</h2>
+          <p className="pay-total num">{rupiah(total)}</p>
         </div>
-        <footer className="modal-foot">
-          <button className="btn btn-primary btn-block" type="button" disabled={!ok} onClick={() => onPaid(method, method === "tunai" ? cash : 0)}>
-            {method === "tunai" ? t("Terima tunai", "Take cash") : method === "qris" ? t("Pembayaran diterima", "Payment received") : t("Kartu berhasil", "Card approved")}
-          </button>
-        </footer>
+        <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="modal-body">
+        <div className="seg seg-block" role="group" aria-label={t("Cara bayar", "Payment method")}>
+          {(["tunai", "qris", "debit"] as Method[]).map((entry) => (
+            <button key={entry} type="button" aria-pressed={method === entry} onClick={() => setMethod(entry)}>
+              {t(PAY_LABEL[entry][0], PAY_LABEL[entry][1])}
+            </button>
+          ))}
+        </div>
+        {method === "tunai" && (
+          <>
+            <label className="field">
+              <span>{t("Uang diterima", "Cash received")}</span>
+              <input className="input pos-cash num" inputMode="numeric" value={cash ? cash.toLocaleString("id-ID") : ""} onChange={(event) => setCash(Math.min(99_999_999, Number(event.target.value.replace(/\D/g, "")) || 0))} />
+            </label>
+            <div className="pos-quick">
+              {cashSuggestions(total).map((amount) => (
+                <button key={amount} type="button" aria-pressed={cash === amount} onClick={() => setCash(amount)}>
+                  {amount === total ? t("Uang pas", "Exact") : rupiah(amount).replace("Rp ", "")}
+                </button>
+              ))}
+            </div>
+            <p className="pos-change" data-short={change < 0}>
+              <span>{change < 0 ? t("Kurang", "Short by") : t("Kembalian", "Change")}</span>
+              <b className="num">{rupiah(Math.abs(change))}</b>
+            </p>
+          </>
+        )}
+        {method === "qris" && (
+          <div className="pos-qris">
+            <Qr value={`ADFA CAFE DEMO | ${total} | bukan pembayaran sungguhan`} size={150} label={t("Kode QR simulasi", "Simulated QR code")} />
+            <p>{t("Tunjukkan kode ini ke pembeli. Ini simulasi: tidak ada uang yang berpindah.", "Show this code to the guest. This is a simulation: no money moves.")}</p>
+          </div>
+        )}
+        {method === "debit" && <p className="pos-hint">{t("Masukkan nominal di mesin EDC, minta pembeli menempelkan kartu, lalu tekan tombol di bawah setelah struk EDC keluar.", "Key the amount into the card terminal, have the guest tap their card, then confirm below once the terminal slip prints.")}</p>}
       </div>
-    </div>
+      <footer className="modal-foot">
+        <button className="btn btn-primary btn-block" type="button" disabled={!ok} onClick={() => onPaid(method, method === "tunai" ? cash : 0)}>
+          {method === "tunai" ? t("Terima tunai", "Take cash") : method === "qris" ? t("Pembayaran diterima", "Payment received") : t("Kartu berhasil", "Card approved")}
+        </button>
+      </footer>
+    </Modal>
   );
 }
 
@@ -192,89 +187,91 @@ function Receipt({ order, onClose }: { order: Order; onClose: () => void }) {
   const pick = lang === "en" ? 1 : 0;
   const tax = Math.round(order.total - order.total / 1.1);
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={t("Struk", "Receipt")}>
-      <button className="modal-scrim" type="button" aria-label={t("Tutup", "Close")} onClick={onClose} />
-      <div className="modal-box modal-receipt">
-        <div className="receipt" id="receipt">
-          <p className="receipt-brand">ADFA CAFE</p>
-          <p>
-            {site.address.street}, {site.address.area}
-          </p>
-          <p>{t("DEMO KONSEP · BUKAN STRUK RESMI", "CONCEPT DEMO · NOT AN OFFICIAL RECEIPT")}</p>
-          <hr />
+    <Modal label={t("Struk", "Receipt")} onClose={onClose} className="modal-receipt">
+      <div className="receipt" id="receipt">
+        <p className="receipt-brand">ADFA CAFE</p>
+        <p>
+          {site.address.street}, {site.address.area}
+        </p>
+        <p>{t("DEMO KONSEP · BUKAN STRUK RESMI", "CONCEPT DEMO · NOT AN OFFICIAL RECEIPT")}</p>
+        <hr />
+        <p className="receipt-row">
+          <span>#{order.no}</span>
+          <span>
+            {longDate(order.day, lang, false)} {clock(order.at, lang)}
+          </span>
+        </p>
+        <p className="receipt-row">
+          <span>{modeLabel(order, pick)}</span>
+          <span>
+            {t("Kasir", "Cashier")}: {CASHIER}
+          </span>
+        </p>
+        {order.name && <p>{t(`Atas nama ${order.name}`, `Name: ${order.name}`)}</p>}
+        <hr />
+        {order.lines.map((line) => {
+          const extras = describeOpts(line, lang);
+          return (
+            <div key={line.key} className="receipt-line">
+              <p className="receipt-row">
+                <span>
+                  {line.qty} × {itemById(line.itemId)?.name[lang]}
+                </span>
+                <span>{(line.unit * line.qty).toLocaleString("id-ID")}</span>
+              </p>
+              {extras.length > 0 && <p className="receipt-sub">{extras.join(", ")}</p>}
+            </div>
+          );
+        })}
+        <hr />
+        <p className="receipt-row">
+          <span>Subtotal</span>
+          <span>{order.subtotal.toLocaleString("id-ID")}</span>
+        </p>
+        {order.discount > 0 && (
           <p className="receipt-row">
-            <span>#{order.no}</span>
-            <span>
-              {longDate(order.day, lang, false)} {clock(order.at, lang)}
-            </span>
+            <span>{t("Diskon", "Discount")}</span>
+            <span>-{order.discount.toLocaleString("id-ID")}</span>
           </p>
+        )}
+        <p className="receipt-row receipt-total">
+          <span>TOTAL</span>
+          <span>Rp {order.total.toLocaleString("id-ID")}</span>
+        </p>
+        <p className="receipt-row">
+          <span>{t("Termasuk PB1 10%", "Incl. 10% tax")}</span>
+          <span>{tax.toLocaleString("id-ID")}</span>
+        </p>
+        <p className="receipt-row">
+          <span>{PAY_LABEL[order.pay][pick]}</span>
+          <span>{order.pay === "tunai" ? order.cash.toLocaleString("id-ID") : order.paid ? order.total.toLocaleString("id-ID") : "-"}</span>
+        </p>
+        {order.pay === "tunai" && (
           <p className="receipt-row">
-            <span>{modeLabel(order, pick)}</span>
-            <span>
-              {t("Kasir", "Cashier")}: {CASHIER}
-            </span>
+            <span>{t("Kembalian", "Change")}</span>
+            <span>{(order.cash - order.total).toLocaleString("id-ID")}</span>
           </p>
-          {order.name && <p>{t(`Atas nama ${order.name}`, `Name: ${order.name}`)}</p>}
-          <hr />
-          {order.lines.map((line) => {
-            const extras = describeOpts(line, lang);
-            return (
-              <div key={line.key} className="receipt-line">
-                <p className="receipt-row">
-                  <span>
-                    {line.qty} × {itemById(line.itemId)?.name[lang]}
-                  </span>
-                  <span>{(line.unit * line.qty).toLocaleString("id-ID")}</span>
-                </p>
-                {extras.length > 0 && <p className="receipt-sub">{extras.join(", ")}</p>}
-              </div>
-            );
-          })}
-          <hr />
-          <p className="receipt-row">
-            <span>Subtotal</span>
-            <span>{order.subtotal.toLocaleString("id-ID")}</span>
-          </p>
-          {order.discount > 0 && (
-            <p className="receipt-row">
-              <span>{t("Diskon", "Discount")}</span>
-              <span>-{order.discount.toLocaleString("id-ID")}</span>
-            </p>
-          )}
-          <p className="receipt-row receipt-total">
-            <span>TOTAL</span>
-            <span>Rp {order.total.toLocaleString("id-ID")}</span>
-          </p>
-          <p className="receipt-row">
-            <span>{t("Termasuk PB1 10%", "Incl. 10% tax")}</span>
-            <span>{tax.toLocaleString("id-ID")}</span>
-          </p>
-          <p className="receipt-row">
-            <span>{PAY_LABEL[order.pay][pick]}</span>
-            <span>{order.pay === "tunai" ? order.cash.toLocaleString("id-ID") : order.paid ? order.total.toLocaleString("id-ID") : "-"}</span>
-          </p>
-          {order.pay === "tunai" && (
-            <p className="receipt-row">
-              <span>{t("Kembalian", "Change")}</span>
-              <span>{(order.cash - order.total).toLocaleString("id-ID")}</span>
-            </p>
-          )}
-          {order.stamps > 0 && <p>{t(`Member: +${order.stamps} stempel`, `Member: +${order.stamps} stamps`)}</p>}
-          <hr />
-          <p>{t("Terima kasih, sampai jumpa lagi.", "Thank you, see you again.")}</p>
-        </div>
-        <footer className="modal-foot">
-          <button className="btn btn-ghost" type="button" onClick={() => window.print()}>
-            <Icon name="print" width={18} height={18} /> {t("Cetak", "Print")}
-          </button>
-          <button className="btn btn-primary" type="button" onClick={onClose}>
-            {t("Selesai", "Done")}
-          </button>
-        </footer>
+        )}
+        {order.stamps > 0 && <p>{t(`Member: +${order.stamps} stempel`, `Member: +${order.stamps} ${order.stamps === 1 ? "stamp" : "stamps"}`)}</p>}
+        <hr />
+        <p>{t("Terima kasih, sampai jumpa lagi.", "Thank you, see you again.")}</p>
       </div>
-    </div>
+      <footer className="modal-foot">
+        <button className="btn btn-ghost" type="button" onClick={() => window.print()}>
+          <Icon name="print" width={18} height={18} /> {t("Cetak", "Print")}
+        </button>
+        <button className="btn btn-primary" type="button" onClick={onClose}>
+          {t("Selesai", "Done")}
+        </button>
+      </footer>
+    </Modal>
   );
 }
+
+type Draft = { lines: Line[]; mode: "dinein" | "takeaway"; table: string; name: string; percent: number; memberOn: boolean };
+const EMPTY_DRAFT: Draft = { lines: [], mode: "dinein", table: "", name: "", percent: 0, memberOn: false };
+/** Tiket yang belum dibayar tidak hilang saat kasir menengok layar dapur atau mengganti bahasa. */
+let draft: Draft = EMPTY_DRAFT;
 
 export function Pos() {
   const lang = useLang();
@@ -284,12 +281,12 @@ export function Pos() {
   const [tab, setTab] = useState<"jual" | "pesanan" | "shift">("jual");
   const [category, setCategory] = useState<CategoryId | "semua">("semua");
   const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
-  const [mode, setMode] = useState<"dinein" | "takeaway">("dinein");
-  const [table, setTable] = useState("");
-  const [name, setName] = useState("");
-  const [percent, setPercent] = useState(0);
-  const [memberOn, setMemberOn] = useState(false);
+  const [lines, setLines] = useState<Line[]>(draft.lines);
+  const [mode, setMode] = useState(draft.mode);
+  const [table, setTable] = useState(draft.table);
+  const [name, setName] = useState(draft.name);
+  const [percent, setPercent] = useState(draft.percent);
+  const [memberOn, setMemberOn] = useState(draft.memberOn);
   const [picking, setPicking] = useState<Item | null>(null);
   const [paying, setPaying] = useState<{ orderId?: string; total: number } | null>(null);
   const [receipt, setReceipt] = useState<Order | null>(null);
@@ -301,6 +298,10 @@ export function Pos() {
     const timer = window.setInterval(() => setNow(Date.now()), 20_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    draft = { lines, mode, table, name, percent, memberOn };
+  }, [lines, mode, table, name, percent, memberOn]);
 
   const items = useMemo(() => {
     const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -500,7 +501,7 @@ export function Pos() {
               )}
               <dl className="pos-sum">
                 <div>
-                  <dt>{t(`Subtotal · ${sum.count} item`, `Subtotal · ${sum.count} items`)}</dt>
+                  <dt>Subtotal · {plural(lang, sum.count, "item", "item", "items")}</dt>
                   <dd className="num">{rupiah(sum.subtotal)}</dd>
                 </div>
                 {sum.discount > 0 && (
@@ -523,7 +524,7 @@ export function Pos() {
 
           {lines.length > 0 && !ticketOpen && (
             <button className="pos-bar" type="button" onClick={() => setTicketOpen(true)}>
-              <span>{t(`${sum.count} item`, `${sum.count} items`)}</span>
+              <span>{plural(lang, sum.count, "item", "item", "items")}</span>
               <b className="num">{rupiah(sum.total)}</b>
               <span>
                 {t("Lihat tiket", "View ticket")} <Icon name="arrow" width={18} height={18} />
@@ -597,7 +598,7 @@ export function Pos() {
                             </button>
                           )}
                           {order.status === "new" && (
-                            <button className="btn btn-ghost btn-sm" type="button" onClick={() => update((state) => setStatus(state, order.id, "void", Date.now()))}>
+                            <button className="btn btn-ghost btn-sm" type="button" onClick={() => update((state) => voidOrder(state, order.id, Date.now()))}>
                               {t("Batalkan", "Void")}
                             </button>
                           )}

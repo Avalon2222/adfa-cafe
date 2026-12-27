@@ -35,7 +35,7 @@ function contextFrom(state: State, lang: "id" | "en", now: number): ChatContext 
       no: order.no,
       status: order.status as "new" | "making" | "ready",
       secondsLeft: order.status === "making" ? Math.max(0, Math.round(makingSeconds(order) - (now - order.makingAt) / 1000)) : 0,
-      where: order.mode === "dinein" ? `${lang === "en" ? "Table" : "Meja"} ${tableById(order.table)?.id || order.table}` : `${lang === "en" ? "Pick-up" : "Ambil"} ${order.pickupAt}`,
+      where: order.mode === "dinein" ? `${lang === "en" ? "Table" : "Meja"} ${tableById(order.table)?.id || order.table}` : `${lang === "en" ? "Pick-up" : "Ambil"} ${order.pickupNext ? (lang === "en" ? "tomorrow " : "besok ") : ""}${order.pickupAt}`,
     }));
   return {
     lang,

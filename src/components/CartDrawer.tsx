@@ -1,18 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useHref, useLang, useT } from "./Lang";
 import { Qr } from "./Qr";
 import { TABLES, ZONES } from "@/content/floor";
 import { itemById } from "@/content/menu";
-import { rupiah } from "@/lib/i18n";
+import { plural, rupiah } from "@/lib/i18n";
+import { useLayer } from "@/lib/layer";
 import { describeOpts, PROMOS, totals } from "@/lib/pricing";
-import { checkout, setCartQty, setMeta, waitMinutes } from "@/lib/store";
-import { hm, hoursFor, openState, wib } from "@/lib/time";
-import { closeCart, dismissCart, openProduct, setCartStep, toast, useUi } from "@/lib/ui";
+import { checkout, setCartQty, setMeta, usedPromo, waitMinutes } from "@/lib/store";
+import { openState, pickupSlots } from "@/lib/time";
+import { closeCart, dismissCart, openLine, setCartStep, toast, useUi } from "@/lib/ui";
 import { update, useStore } from "@/lib/useStore";
 
 export function CartDrawer() {
@@ -26,44 +27,35 @@ function Drawer() {
   const t = useT();
   const href = useHref();
   const router = useRouter();
+  const pathname = usePathname();
   const store = useStore();
   const [now, setNow] = useState(0);
   const [promoInput, setPromoInput] = useState(store.meta.promo);
   const [method, setMethod] = useState<"qris" | "nanti">("qris");
   const [checking, setChecking] = useState(false);
+  const [people, setPeople] = useState(1);
+  const layerRef = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
   const step = store.cart.length === 0 ? "cart" : ui.cartStep;
-  const sum = totals(store.cart, { promo: store.meta.promo, redeem: store.meta.redeem && Boolean(store.member?.rewards) });
+  const promoUsed = usedPromo(store, store.meta.promo);
+  const sum = totals(store.cart, { promo: promoUsed ? "" : store.meta.promo, redeem: store.meta.redeem && Boolean(store.member?.rewards) });
   const member = store.member;
+
+  useLayer(layerRef, closeCart);
 
   useEffect(() => {
     setNow(Date.now());
-    const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeCart();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      root.style.overflow = before;
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.clearTimeout(timer.current);
   }, []);
 
-  // Jam ambil: mulai 15 menit dari sekarang, tiap 10 menit, di dalam jam buka.
-  const pickupTimes = useMemo(() => {
-    if (!now) return [];
-    const clock = wib(now);
-    const hours = hoursFor(clock.weekday);
-    const start = Math.max(hours.open + 15, Math.ceil((clock.minutes + 15) / 5) * 5);
-    const out: string[] = [];
-    for (let minutes = start; minutes <= hours.close - 15 && out.length < 8; minutes += 10) out.push(hm(minutes, "en"));
-    return out;
-  }, [now]);
+  const pickup = useMemo(() => (now ? pickupSlots(now) : { next: false, times: [] }), [now]);
+  const pickupLabel = (time: string) => `${pickup.next ? t("Besok, ", "Tomorrow, ") : ""}${lang === "en" ? time : time.replace(":", ".")}`;
 
   useEffect(() => {
-    if (store.meta.mode === "pickup" && pickupTimes.length && !pickupTimes.includes(store.meta.pickupAt)) update((state) => setMeta(state, { pickupAt: pickupTimes[0]! }));
-  }, [pickupTimes, store.meta.mode, store.meta.pickupAt]);
+    const { next, times } = pickup;
+    if (store.meta.mode !== "pickup" || !times.length) return;
+    if (!times.includes(store.meta.pickupAt) || store.meta.pickupNext !== next) update((state) => setMeta(state, { pickupAt: times.includes(state.meta.pickupAt) ? state.meta.pickupAt : times[0]!, pickupNext: next }));
+  }, [pickup, store.meta.mode, store.meta.pickupAt, store.meta.pickupNext]);
 
   const closed = now ? !openState(now).open : false;
   const wait = waitMinutes(store, store.cart);
@@ -85,12 +77,18 @@ function Drawer() {
     if (!result.order) return;
     dismissCart();
     toast(t(`Pesanan #${result.order.no} diterima`, `Order #${result.order.no} received`));
-    router.push(href("/pesanan"));
+    router.replace(href("/pesanan"));
   };
 
   const payQris = () => {
     setChecking(true);
-    window.setTimeout(() => place("qris"), 1500);
+    timer.current = window.setTimeout(() => place("qris"), 1500);
+  };
+
+  // Di halaman yang sama cukup ditutup, supaya entri riwayat milik keranjang ikut terhapus.
+  const leaveTo = (path: string) => () => {
+    if (pathname.replace(/^\/en(?=\/|$)/, "") === path) closeCart();
+    else dismissCart();
   };
 
   const steps: [string, string][] = [
@@ -101,8 +99,8 @@ function Drawer() {
   const stepIndex = step === "cart" ? 0 : step === "details" ? 1 : 2;
 
   return (
-    <div className="drawer-wrap" role="dialog" aria-modal="true" aria-label={t("Keranjang", "Cart")}>
-      <button className="drawer-scrim" type="button" aria-label={t("Tutup keranjang", "Close cart")} onClick={closeCart} />
+    <div className="drawer-wrap" role="dialog" aria-modal="true" aria-label={t("Keranjang", "Cart")} ref={layerRef}>
+      <button className="drawer-scrim" tabIndex={-1} type="button" aria-label={t("Tutup keranjang", "Close cart")} onClick={closeCart} />
       <aside className="drawer">
         <header className="drawer-head">
           <div>
@@ -125,7 +123,7 @@ function Drawer() {
             <div className="empty">
               <Icon name="bag" width={34} height={34} />
               <p>{t("Keranjang masih kosong.", "Your cart is empty.")}</p>
-              <Link className="btn btn-primary" href={href("/menu")} onClick={dismissCart}>
+              <Link className="btn btn-primary" href={href("/menu")} replace onClick={leaveTo("/menu")}>
                 {t("Lihat menu", "See the menu")}
               </Link>
             </div>
@@ -139,7 +137,7 @@ function Drawer() {
                   const extras = describeOpts(line, lang);
                   return (
                     <li key={line.key}>
-                      <button type="button" className="line-img" onClick={() => openProduct(item.id)} aria-label={item.name[lang]}>
+                      <button type="button" className="line-img" onClick={() => openLine(item.id, line.key)} aria-label={t(`Ubah ${item.name.id}`, `Edit ${item.name.en}`)}>
                         <img src={`/menu/${item.id}.webp`} alt="" width={72} height={72} />
                       </button>
                       <div className="line-main">
@@ -155,6 +153,9 @@ function Drawer() {
                               +
                             </button>
                           </div>
+                          <button type="button" className="line-edit" onClick={() => openLine(item.id, line.key)}>
+                            {t("Ubah", "Edit")}
+                          </button>
                           <span className="num">{rupiah(line.unit * line.qty)}</span>
                         </div>
                       </div>
@@ -208,12 +209,13 @@ function Drawer() {
                 <label className="field">
                   <span>{t("Jam ambil", "Pick-up time")}</span>
                   <select className="select" value={store.meta.pickupAt} onChange={(event) => update((state) => setMeta(state, { pickupAt: event.target.value }))}>
-                    {pickupTimes.map((time) => (
+                    {pickup.times.map((time) => (
                       <option key={time} value={time}>
-                        {lang === "en" ? time : time.replace(":", ".")}
+                        {pickupLabel(time)}
                       </option>
                     ))}
                   </select>
+                  {pickup.next && <small className="note">{t("Jam ambil hari ini sudah lewat, jadi pesanan disiapkan besok.", "Pick-up is over for today, so we'll have it ready tomorrow.")}</small>}
                 </label>
               )}
 
@@ -235,6 +237,7 @@ function Drawer() {
                   </button>
                 </div>
                 {store.meta.promo && sum.promoDiscount > 0 && <p className="note note-ok">{PROMOS.find((promo) => promo.code === store.meta.promo)?.label[lang]}</p>}
+                {promoUsed && <p className="note note-bad">{t("Kode ini hanya untuk pesanan pertama dan sudah dipakai.", "This code is for a first order only and has already been used.")}</p>}
                 {store.meta.promo && sum.promoError === "unknown" && <p className="note note-bad">{t("Kode ini tidak dikenal.", "This code isn't recognised.")}</p>}
                 {store.meta.promo && sum.promoError === "min" && <p className="note note-bad">{t("Belanjanya belum mencapai minimum untuk kode ini.", "The order hasn't reached the minimum for this code.")}</p>}
                 {!store.meta.promo && <p className="note">{t("Coba KENALAN untuk pesanan pertama dari Rp 50.000.", "Try KENALAN on a first order from Rp 50.000.")}</p>}
@@ -256,7 +259,7 @@ function Drawer() {
                   </div>
                 </div>
               ) : (
-                <Link className="member-row member-row-link" href={href("/member")} onClick={dismissCart}>
+                <Link className="member-row member-row-link" href={href("/member")} replace onClick={leaveTo("/member")}>
                   <Icon name="gift" />
                   <p>{t("Belum jadi member? Daftar satu menit, tiap minuman dapat stempel.", "Not a member yet? Join in a minute and earn a stamp per drink.")}</p>
                   <Icon name="arrow" />
@@ -284,7 +287,7 @@ function Drawer() {
             <div className="drawer-body">
               <div className="sum card">
                 <div className="sum-row">
-                  <span>{t(`Subtotal (${sum.count} item)`, `Subtotal (${sum.count} items)`)}</span>
+                  <span>Subtotal ({plural(lang, sum.count, "item", "item", "items")})</span>
                   <span className="num">{rupiah(sum.subtotal)}</span>
                 </div>
                 {sum.rewardDiscount > 0 && (
@@ -305,15 +308,31 @@ function Drawer() {
                 </div>
                 <p className="note">
                   {t(`Sudah termasuk PB1 10% (${rupiah(sum.tax)}).`, `Includes 10% restaurant tax (${rupiah(sum.tax)}).`)}{" "}
-                  {store.meta.mode === "dinein" ? t(`Diantar ke meja ${store.meta.table}.`, `Brought to table ${store.meta.table}.`) : t(`Diambil pukul ${store.meta.pickupAt.replace(":", ".")}.`, `Pick-up at ${store.meta.pickupAt}.`)}
+                  {store.meta.mode === "dinein" ? t(`Diantar ke meja ${store.meta.table}.`, `Brought to table ${store.meta.table}.`) : t(`Diambil ${pickup.next ? "besok " : ""}pukul ${store.meta.pickupAt.replace(":", ".")}.`, `Pick-up ${pickup.next ? "tomorrow " : ""}at ${store.meta.pickupAt}.`)}
                 </p>
+              </div>
+
+              <div className="split-bill">
+                <div>
+                  <b>{t("Patungan", "Split the bill")}</b>
+                  <small aria-live="polite">{people > 1 ? t(`${rupiah(Math.ceil(sum.total / people / 100) * 100)} per orang`, `${rupiah(Math.ceil(sum.total / people / 100) * 100)} each`) : t("Bagi rata total ini per orang", "Share this total evenly")}</small>
+                </div>
+                <div className="stepper stepper-sm" role="group" aria-label={t("Jumlah orang", "Number of people")}>
+                  <button type="button" onClick={() => setPeople((value) => Math.max(1, value - 1))} disabled={people === 1} aria-label={t("Kurangi", "Decrease")}>
+                    −
+                  </button>
+                  <span>{people}</span>
+                  <button type="button" onClick={() => setPeople((value) => Math.min(12, value + 1))} aria-label={t("Tambah", "Increase")}>
+                    +
+                  </button>
+                </div>
               </div>
 
               <div className="seg seg-block" role="group" aria-label={t("Cara bayar", "Payment method")}>
                 <button type="button" aria-pressed={method === "qris"} onClick={() => setMethod("qris")}>
                   QRIS
                 </button>
-                <button type="button" aria-pressed={method === "nanti"} onClick={() => setMethod("nanti")}>
+                <button type="button" aria-pressed={method === "nanti"} disabled={checking} onClick={() => setMethod("nanti")}>
                   {t("Bayar di kasir", "Pay at the counter")}
                 </button>
               </div>

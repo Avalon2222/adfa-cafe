@@ -13,6 +13,8 @@ import { clock, shortDate } from "@/lib/time";
 import { openCart, toast } from "@/lib/ui";
 import { update, useStore } from "@/lib/useStore";
 
+const PAID: Record<Order["pay"], [string, string]> = { qris: ["Lunas · QRIS", "Paid · QRIS"], tunai: ["Lunas · tunai", "Paid · cash"], debit: ["Lunas · debit", "Paid · debit"], nanti: ["Bayar di kasir", "Pay at the counter"] };
+
 const STEPS: { status: Order["status"]; label: [string, string] }[] = [
   { status: "new", label: ["Diterima", "Received"] },
   { status: "making", label: ["Dibuat", "Being made"] },
@@ -50,7 +52,7 @@ function Active({ order, now }: { order: Order; now: number }) {
       <header className="track-head">
         <div>
           <p className="eyebrow">
-            {order.mode === "dinein" ? t(`Makan di sini · meja ${order.table}`, `Dine in · table ${order.table}`) : t(`Ambil sendiri · ${order.pickupAt.replace(":", ".")}`, `Pick-up · ${order.pickupAt}`)}
+            {order.mode === "dinein" ? t(`Makan di sini · meja ${order.table}`, `Dine in · table ${order.table}`) : t(`Ambil sendiri · ${order.pickupNext ? "besok " : ""}${order.pickupAt.replace(":", ".")}`, `Pick-up · ${order.pickupNext ? "tomorrow " : ""}${order.pickupAt}`)}
           </p>
           <h2 className="display track-title">{title}</h2>
           <p className="track-sub">{sub}</p>
@@ -73,7 +75,7 @@ function Active({ order, now }: { order: Order; now: number }) {
       {order.status === "making" && (
         <p className="track-eta">
           <Icon name="clock" width={16} height={16} />
-          {left > 0 ? t(`Perkiraan siap ${left} detik lagi`, `About ${left} seconds to go`) : t("Sebentar lagi siap", "Nearly ready")}
+          {left > 0 ? t(`Perkiraan siap ${left} detik lagi`, `About ${left} ${left === 1 ? "second" : "seconds"} to go`) : t("Sebentar lagi siap", "Nearly ready")}
         </p>
       )}
 
@@ -95,8 +97,8 @@ function Active({ order, now }: { order: Order; now: number }) {
         })}
       </ul>
       <footer className="track-foot">
-        <span className={`pill ${order.paid ? "pill-green" : "pill-amber"}`}>{order.paid ? t(`Lunas · ${order.pay === "qris" ? "QRIS" : order.pay}`, `Paid · ${order.pay === "qris" ? "QRIS" : order.pay}`) : t("Bayar di kasir", "Pay at the counter")}</span>
-        {order.stamps > 0 && order.paid && <span className="pill pill-accent">{t(`+${order.stamps} stempel`, `+${order.stamps} stamps`)}</span>}
+        <span className={`pill ${order.paid ? "pill-green" : "pill-amber"}`}>{t(...PAID[order.paid ? order.pay : "nanti"])}</span>
+        {order.stamps > 0 && order.paid && <span className="pill pill-accent">{t(`+${order.stamps} stempel`, `+${order.stamps} ${order.stamps === 1 ? "stamp" : "stamps"}`)}</span>}
         <span className="track-total num">{rupiah(order.total)}</span>
       </footer>
       {order.status !== "done" && (

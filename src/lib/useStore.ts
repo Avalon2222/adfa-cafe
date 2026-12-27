@@ -12,6 +12,7 @@ import { atWib, hoursFor, wib } from "./time";
 const SERVER_STATE: State = emptyState();
 let state: State = SERVER_STATE;
 let loaded = false;
+let started = false;
 let staffPages = 0;
 const listeners = new Set<() => void>();
 
@@ -40,7 +41,11 @@ function load() {
   const now = wib(Date.now());
   const opening = atWib(now.key, 0, hoursFor(now.weekday).open);
   if (wib(state.shift.openedAt || 0).key !== now.key) state = { ...state, shift: { ...state.shift, openedAt: opening } };
+  state = tick(state, Date.now());
 
+  // Pendengar dan detaknya cukup dipasang sekali, juga setelah demo dimulai ulang.
+  if (started) return;
+  started = true;
   window.addEventListener("storage", (event) => {
     if (event.key !== STORAGE_KEY) return;
     state = revive(event.newValue);
@@ -94,6 +99,7 @@ export function useStaffPage() {
 export function resetDemo() {
   try {
     localStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem("adfa-cafe:chat");
   } catch {
     // diabaikan
   }

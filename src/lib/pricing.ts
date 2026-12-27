@@ -78,10 +78,10 @@ export function describeOpts(line: Pick<Line, "itemId" | "opts">, lang: Lang): s
   return out;
 }
 
-export type Promo = { code: string; label: { id: string; en: string }; min: number; percent?: number; max?: number; flat?: number };
+export type Promo = { code: string; label: { id: string; en: string }; min: number; percent?: number; max?: number; flat?: number; once?: boolean };
 
 export const PROMOS: Promo[] = [
-  { code: "KENALAN", label: { id: "Diskon 10% untuk pesanan pertama, maksimal Rp 15.000", en: "10% off your first order, up to Rp 15.000" }, min: 50000, percent: 10, max: 15000 },
+  { code: "KENALAN", label: { id: "Diskon 10% untuk pesanan pertama, maksimal Rp 15.000", en: "10% off your first order, up to Rp 15.000" }, min: 50000, percent: 10, max: 15000, once: true },
   { code: "RAMEAN", label: { id: "Potongan Rp 20.000 untuk pesanan dari Rp 150.000", en: "Rp 20.000 off orders from Rp 150.000" }, min: 150000, flat: 20000 },
 ];
 

@@ -101,6 +101,22 @@ export function openState(at: number): OpenState {
   return { open: false, closesAt: tomorrow.close, opensAt: tomorrow.open, opensToday: false, closingSoon: false };
 }
 
+/**
+ * Jam ambil sendiri: mulai 15 menit dari sekarang, tiap 10 menit, di dalam jam buka. Kalau hari ini
+ * sudah terlambat, yang ditawarkan jam pertama besok supaya pesanan tetap bisa dibuat.
+ */
+export function pickupSlots(at: number, count = 8): { next: boolean; times: string[] } {
+  const now = wib(at);
+  const list = (hours: { open: number; close: number }, from: number) => {
+    const times: string[] = [];
+    for (let minutes = Math.max(hours.open + 15, from); minutes <= hours.close - 15 && times.length < count; minutes += 10) times.push(hm(minutes, "en"));
+    return times;
+  };
+  const today = list(hoursFor(now.weekday), Math.ceil((now.minutes + 15) / 5) * 5);
+  if (today.length) return { next: false, times: today };
+  return { next: true, times: list(hoursFor((now.weekday + 1) % 7), 0) };
+}
+
 /** "3 mnt", "1 j 05 mnt": lama sejak sebuah waktu, untuk tiket dapur. */
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

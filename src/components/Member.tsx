@@ -176,7 +176,17 @@ export function Member() {
                 <Icon name="plus" width={12} height={12} />
               </i>
             </button>
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(event) => onPhoto(event.target.files?.[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                void onPhoto(event.target.files?.[0]);
+                // Dikosongkan supaya foto yang sama bisa dipilih lagi setelah dihapus.
+                event.target.value = "";
+              }}
+            />
             <div>
               <p className="display mem-card-name">{member.name}</p>
               <p className="mem-card-since">{t(`Member sejak ${longDate(wib(member.joinedAt).key, "id", false)}`, `Member since ${longDate(wib(member.joinedAt).key, "en", false)}`)}</p>

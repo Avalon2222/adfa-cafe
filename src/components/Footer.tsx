@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Icon } from "./Icon";
 import { site } from "@/content/site";
 import { L, localize } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
@@ -70,6 +71,9 @@ export function Footer({ lang }: { lang: Lang }) {
         <div className="footer-bottom">
           <span>© 2026 ADFA STONES. {L(lang, "Proyek konsep, bukan kafe sungguhan.", "A concept project, not a real cafe.")}</span>
           <span>{L(lang, "Rekaman: Coverr dan Pexels. Foto: Unsplash.", "Footage: Coverr and Pexels. Photos: Unsplash.")}</span>
+          <a className="footer-top" href="#top">
+            <Icon name="down" width={15} height={15} /> {L(lang, "Kembali ke atas", "Back to top")}
+          </a>
         </div>
       </div>
     </footer>

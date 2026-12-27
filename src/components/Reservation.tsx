@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useLang, useT } from "./Lang";
 import { Qr } from "./Qr";
 import { SLOTS, SLOT_MINUTES, TABLES, ZONES, tableById, toMinutes } from "@/content/floor";
 import type { Table } from "@/content/floor";
 import { site } from "@/content/site";
+import { glideTo } from "@/lib/nav";
 import { addReservation, busyTables, cancelReservation, tableFree } from "@/lib/store";
 import type { Reservation as Booking } from "@/lib/store";
 import { addDays, atWib, dayName, hoursFor, longDate, monthName, wib } from "@/lib/time";
@@ -39,6 +40,17 @@ function chairs(table: Table): { x: number; y: number }[] {
   for (let i = 0; i < top; i++) out.push({ x: table.x + ((i + 0.5) * table.w) / top, y: table.y - gap });
   for (let i = 0; i < bottom; i++) out.push({ x: table.x + ((i + 0.5) * table.w) / bottom, y: table.y + table.h + gap });
   return out;
+}
+
+/** Jam yang bisa dipilih: di dalam jam buka, dan untuk hari ini paling cepat 30 menit lagi. */
+function slotsOn(date: string, now: number): string[] {
+  const clock = wib(now);
+  const hours = hoursFor(wib(atWib(date, 12)).weekday);
+  return SLOTS.filter((slot) => {
+    const minutes = toMinutes(slot);
+    if (minutes < hours.open + 30 || minutes > hours.close - SLOT_MINUTES) return false;
+    return date !== clock.key || minutes >= clock.minutes + 30;
+  });
 }
 
 function icsTime(at: number): string {
@@ -81,6 +93,7 @@ export function Reservation() {
   const [note, setNote] = useState("");
   const [done, setDone] = useState<Booking | null>(null);
   const [portrait, setPortrait] = useState(false);
+  const doneRef = useRef<HTMLElement>(null);
 
   // Di layar sempit denah diputar jadi tegak supaya meja tetap cukup besar untuk diketuk.
   useEffect(() => {
@@ -96,7 +109,9 @@ export function Reservation() {
     const at = Date.now();
     const today = wib(at).key;
     setNow(at);
-    setDate(today);
+    // Malam hari, saat reservasi hari itu sudah ditutup, tanggalnya langsung besok.
+    setDate(slotsOn(today, at).length ? today : addDays(today, 1));
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     // Bara atau tautan lain bisa mengisi dulu formulirnya: ?orang=4&jam=19:00&hari=1.
     const fill = (query: string) => {
       const params = new URLSearchParams(query);
@@ -113,7 +128,10 @@ export function Reservation() {
     }
     const onFill = (event: Event) => fill(String((event as CustomEvent<string>).detail || ""));
     window.addEventListener("adfa:reservasi", onFill);
-    return () => window.removeEventListener("adfa:reservasi", onFill);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("adfa:reservasi", onFill);
+    };
   }, []);
 
   useEffect(() => {
@@ -127,16 +145,10 @@ export function Reservation() {
   const dates = useMemo(() => (today ? Array.from({ length: DAYS_AHEAD }, (_, index) => addDays(today.key, index)) : []), [today?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = useMemo(() => (date ? busyTables(store, date) : []), [store, date]);
 
-  // Jam yang bisa dipilih: di dalam jam buka, dan untuk hari ini paling cepat 30 menit lagi.
   const slots = useMemo(() => {
-    if (!date || !today) return [];
-    const hours = hoursFor(wib(atWib(date, 12)).weekday);
-    return SLOTS.filter((slot) => {
-      const minutes = toMinutes(slot);
-      if (minutes < hours.open + 30 || minutes > hours.close - SLOT_MINUTES) return false;
-      return date !== today.key || minutes >= today.minutes + 30;
-    }).map((slot) => ({ slot, free: TABLES.some((table) => table.seats >= pax && tableFree(busy, table.id, slot)) }));
-  }, [date, today?.key, today?.minutes, busy, pax]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!date || !now) return [];
+    return slotsOn(date, now).map((slot) => ({ slot, free: TABLES.some((table) => table.seats >= pax && tableFree(busy, table.id, slot)) }));
+  }, [date, now, busy, pax]);
 
   useEffect(() => {
     if (!slots.length) {
@@ -200,7 +212,9 @@ export function Reservation() {
     setDone(result.booking);
     setTableId("");
     setNote("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    requestAnimationFrame(() => {
+      if (doneRef.current) glideTo(doneRef.current);
+    });
   };
 
   const download = (booking: Booking) => {
@@ -219,14 +233,14 @@ export function Reservation() {
     );
 
   const mine = store.reservations.filter((entry) => entry.status === "booked" && (!today || entry.date >= today.key));
-  const ready = Boolean(name.trim() && phone.trim().length >= 8 && selected && time);
+  const ready = Boolean(name.trim() && phone.replace(/\D/g, "").length >= 8 && selected && time);
 
   if (!today) return <div className="track-skeleton card" aria-hidden="true" />;
 
   return (
     <div className="rsv">
       {done && (
-        <section className="rsv-done card" aria-live="polite">
+        <section className="rsv-done card" aria-live="polite" ref={doneRef}>
           <Qr value={`ADFA CAFE ${done.code} ${done.date} ${done.time} ${done.tableId}`} size={132} label={t("Kode QR reservasi", "Booking QR code")} />
           <div>
             <p className="pill pill-green">

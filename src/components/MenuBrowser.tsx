@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useLang, useT } from "./Lang";
 import { MenuCard } from "./MenuCard";
 import { CATEGORIES, MENU } from "@/content/menu";
 import type { CategoryId } from "@/content/menu";
+import { plural } from "@/lib/i18n";
+import { glideTo } from "@/lib/nav";
 import { useStore } from "@/lib/useStore";
 
 type Filter = "favorit" | "dingin" | "vegetarian" | "tanpa-kafein";
@@ -48,12 +50,27 @@ export function MenuBrowser() {
     });
   }, [category, query, filters]);
 
+  // Daftar yang tiba-tiba memendek bisa membuat pengunjung terdampar di footer, jadi setelah
+  // kategori atau filter berganti, awal daftarnya ditampilkan lagi.
+  const list = useRef<HTMLDivElement>(null);
+  const settled = useRef("");
+  useEffect(() => {
+    const now = `${category}|${filters.join()}`;
+    const changed = settled.current !== "" && settled.current !== now;
+    settled.current = now;
+    const element = list.current;
+    if (!changed || !element) return;
+    const bar = document.querySelector<HTMLElement>("[data-menu-bar]");
+    const top = element.getBoundingClientRect().top + window.scrollY - (document.querySelector<HTMLElement>("[data-site-header]")?.offsetHeight || 0) - (bar?.offsetHeight || 0) - 8;
+    if (window.scrollY > top) glideTo(top);
+  }, [category, filters]);
+
   const groups = CATEGORIES.map((entry) => ({ ...entry, items: shown.filter((item) => item.cat === entry.id) })).filter((group) => group.items.length);
   const toggle = (filter: Filter) => setFilters((current) => (current.includes(filter) ? current.filter((entry) => entry !== filter) : [...current, filter]));
 
   return (
     <div className="menu">
-      <div className="menu-bar">
+      <div className="menu-bar" data-menu-bar>
         <div className="menu-tabs" role="tablist" aria-label={t("Kategori menu", "Menu categories")}>
           <button type="button" role="tab" aria-selected={category === "semua"} onClick={() => setCategory("semua")}>
             {t("Semua", "All")}
@@ -70,14 +87,14 @@ export function MenuBrowser() {
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Cari: latte, croissant, pedas…", "Search: latte, croissant, spicy…")} />
         </label>
       </div>
-      <div className="menu-filters">
+      <div className="menu-filters" ref={list}>
         {FILTERS.map((filter) => (
           <button key={filter.id} type="button" className="chip" aria-pressed={filters.includes(filter.id)} onClick={() => toggle(filter.id)}>
             {filters.includes(filter.id) && <Icon name="check" width={14} height={14} />}
             {filter.label[lang === "en" ? 1 : 0]}
           </button>
         ))}
-        <span className="menu-count">{t(`${shown.length} menu`, `${shown.length} items`)}</span>
+        <span className="menu-count">{plural(lang, shown.length, "menu", "item", "items")}</span>
       </div>
 
       {groups.length === 0 ? (
