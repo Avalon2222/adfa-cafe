@@ -537,6 +537,17 @@ html[data-film] .header-in {
   flex: none;
 }
 
+/* Seluruh pojok kiri atas ikut bisa diklik, karena letak logo bergeser saat header menyempit sesudah film. */
+.header .brand {
+  position: relative;
+}
+
+.header .brand::before {
+  content: "";
+  position: absolute;
+  inset: -20px -8px -20px -100vw;
+}
+
 .brand svg {
   width: 30px;
   height: 30px;
