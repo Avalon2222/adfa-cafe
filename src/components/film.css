@@ -1,0 +1,569 @@
+/* Film scroll di halaman depan. Panjang gulirannya 7,4 tinggi layar ditambah satu layar panggung. */
+
+.film {
+  position: relative;
+  height: 840vh;
+  height: 840lvh;
+  background: var(--paper);
+}
+
+.film-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+  --m: 0;
+  --hero: 1;
+  --p: 0;
+  --wx: 0px;
+  --wy: 0px;
+  --ww: 100vw;
+  --wh: 100vh;
+}
+
+.film-poster,
+.film-canvas,
+.film-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.film-poster {
+  object-fit: cover;
+  transition: opacity 0.5s ease;
+}
+
+.film[data-drawn="true"] .film-poster {
+  opacity: 0;
+}
+
+.film-shade {
+  background: linear-gradient(to top, rgba(18, 12, 9, 0.78) 0%, rgba(18, 12, 9, 0.3) 42%, rgba(18, 12, 9, 0.08) 68%, rgba(18, 12, 9, 0.3) 100%);
+  opacity: var(--hero);
+  pointer-events: none;
+}
+
+.film-ui {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 100vh;
+  height: 100svh;
+  pointer-events: none;
+}
+
+.film-ui a,
+.film-ui button {
+  pointer-events: auto;
+}
+
+/* ---------- Pembuka ---------- */
+
+.hero-copy {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  bottom: clamp(84px, 13vh, 132px);
+  max-width: 880px;
+  color: #fff;
+  opacity: var(--hero);
+  transform: translateY(calc((1 - var(--hero)) * -28px));
+}
+
+.film-stage:not([data-chapter="hero"]) .hero-copy,
+.film-stage:not([data-chapter="hero"]) .scroll-cue {
+  visibility: hidden;
+}
+
+.hero-eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.86;
+  margin-bottom: 18px;
+}
+
+.hero-title {
+  font-size: clamp(44px, 7.4vw, 108px);
+  text-wrap: balance;
+  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.25);
+}
+
+.hero-sub {
+  margin-top: 20px;
+  max-width: 50ch;
+  font-size: clamp(16px, 1.4vw, 19px);
+  color: rgba(255, 255, 255, 0.9);
+  text-wrap: pretty;
+}
+
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.scroll-cue {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(22px, 4vh, 40px);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 13px;
+  opacity: var(--hero);
+  text-align: left;
+}
+
+.scroll-cue-line {
+  position: relative;
+  width: 1px;
+  height: 34px;
+  background: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+  flex: none;
+}
+
+.scroll-cue-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  animation: cue 1.9s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+@keyframes cue {
+  0% {
+    transform: translateY(-100%);
+  }
+  60%,
+  100% {
+    transform: translateY(100%);
+  }
+}
+
+/* ---------- Bab ---------- */
+
+.chapters {
+  position: absolute;
+  left: var(--pad);
+  top: var(--wy);
+  width: calc(var(--wx) - var(--pad) - clamp(28px, 4vw, 64px));
+  height: var(--wh);
+}
+
+.chapter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(20px);
+  transition: opacity 0.45s var(--ease), transform 0.6s var(--ease), visibility 0s linear 0.45s;
+}
+
+.film-stage[data-chapter="1"] .chapter[data-index="1"],
+.film-stage[data-chapter="2"] .chapter[data-index="2"],
+.film-stage[data-chapter="3"] .chapter[data-index="3"],
+.film-stage[data-chapter="4"] .chapter[data-index="4"],
+.film-stage[data-chapter="5"] .chapter[data-index="5"],
+.film-stage[data-chapter="end"] .chapter[data-index="end"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.6s var(--ease) 0.1s, transform 0.7s var(--ease) 0.1s, visibility 0s;
+}
+
+.chapter-no {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.chapter-no span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+.chapter-title {
+  margin-top: 18px;
+  font-size: clamp(34px, 4.4vw, 68px);
+  text-wrap: balance;
+}
+
+.chapter-body {
+  margin-top: 18px;
+  max-width: 44ch;
+  color: var(--ink-2);
+  font-size: clamp(16px, 1.3vw, 18px);
+  text-wrap: pretty;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: 14px clamp(24px, 3vw, 44px);
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.facts dt {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.facts dd {
+  margin-top: 2px;
+  font-size: clamp(17px, 1.5vw, 21px);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chapter-still {
+  display: none;
+}
+
+.chapter-end .hero-cta {
+  margin-top: 26px;
+}
+
+/* ---------- Penunjuk bab ---------- */
+
+.film-rail {
+  position: absolute;
+  left: var(--pad);
+  bottom: clamp(20px, 3.6vh, 34px);
+  display: flex;
+  gap: 8px;
+  opacity: calc(var(--m) * 1);
+  transition: opacity 0.3s;
+}
+
+.film-rail button {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  color: var(--ink-3);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.film-rail i {
+  display: block;
+  width: clamp(28px, 3.2vw, 46px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line-2);
+  transition: background 0.3s;
+}
+
+.film-stage[data-chapter="1"] .film-rail [data-index="1"],
+.film-stage[data-chapter="2"] .film-rail [data-index="2"],
+.film-stage[data-chapter="3"] .film-rail [data-index="3"],
+.film-stage[data-chapter="4"] .film-rail [data-index="4"],
+.film-stage[data-chapter="5"] .film-rail [data-index="5"],
+.film-stage[data-chapter="end"] .film-rail [data-index="5"] {
+  color: var(--ink);
+}
+
+.film-stage[data-chapter="1"] .film-rail [data-index="1"] i,
+.film-stage[data-chapter="2"] .film-rail [data-index="2"] i,
+.film-stage[data-chapter="3"] .film-rail [data-index="3"] i,
+.film-stage[data-chapter="4"] .film-rail [data-index="4"] i,
+.film-stage[data-chapter="5"] .film-rail [data-index="5"] i,
+.film-stage[data-chapter="end"] .film-rail [data-index="5"] i {
+  background: var(--accent);
+}
+
+/* Tombol lewati duduk di kiri tombol Bara dan sejajar dengannya, supaya keduanya tidak bertumpuk. */
+.film-skip {
+  position: absolute;
+  right: calc(var(--fab-r) + var(--fab-w) + 10px);
+  bottom: calc(var(--fab-b) + (var(--fab-h) - 36px) / 2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 520;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(20, 14, 10, 0.22);
+  transition: color 0.3s, border-color 0.3s, background 0.3s;
+}
+
+.film-stage:not([data-chapter="hero"]) .film-skip {
+  color: var(--ink-2);
+  border-color: var(--line-2);
+  background: var(--paper);
+}
+
+.film-stage[data-layout="split"]:not([data-chapter="hero"]) .film-skip {
+  right: auto;
+  left: calc(var(--wx) - clamp(28px, 4vw, 64px));
+  transform: translateX(-100%);
+}
+
+.film-stage[data-chapter="end"] .film-skip {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---------- Layar tegak: film di atas, teks di bawah ---------- */
+
+.film-stage[data-layout="stack"] .chapters {
+  left: var(--pad);
+  right: var(--pad);
+  width: auto;
+  top: calc(var(--wy) + var(--wh));
+  height: auto;
+  bottom: calc(var(--fab-b) + var(--fab-h) + 2px);
+}
+
+.film-stage[data-layout="stack"] .chapter {
+  justify-content: flex-start;
+  padding-top: clamp(14px, 2.6vh, 26px);
+}
+
+.film-stage[data-layout="stack"] .chapter-title {
+  margin-top: 10px;
+  font-size: clamp(26px, 7.4vw, 44px);
+}
+
+.film-stage[data-layout="stack"] .chapter-body {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.film-stage[data-layout="stack"] .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.film-stage[data-layout="stack"] .facts dt {
+  font-size: 11px;
+}
+
+.film-stage[data-layout="stack"] .facts dd {
+  font-size: 15px;
+}
+
+.film-stage[data-layout="stack"] .facts > div:nth-child(n + 4) {
+  display: none;
+}
+
+.film-stage[data-layout="stack"] .chapter-end .hero-cta {
+  margin-top: 16px;
+}
+
+.film-stage[data-layout="stack"] .film-rail {
+  bottom: calc(var(--fab-b) + var(--fab-h) / 2 - 1px);
+}
+
+.film-stage[data-layout="stack"] .film-rail span {
+  display: none;
+}
+
+
+@media (max-width: 760px) {
+  .hero-copy {
+    bottom: 104px;
+  }
+  .hero-sub {
+    margin-top: 14px;
+    font-size: 15.5px;
+  }
+  .hero-cta {
+    margin-top: 20px;
+  }
+  .scroll-cue {
+    bottom: 22px;
+    right: 172px;
+    font-size: 12px;
+  }
+  .film-rail i {
+    width: 22px;
+  }
+  .skip-more {
+    display: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .film-rail i {
+    width: 17px;
+  }
+  .scroll-cue-line {
+    height: 26px;
+  }
+}
+
+/* Di bab penutup tombol ajakan memakai tempat penunjuk bab. */
+.film-stage[data-layout="stack"][data-chapter="end"] .film-rail {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-height: 900px) {
+  .film-stage[data-layout="stack"] .facts > div:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/* Layar pendek: fakta disembunyikan supaya judul dan isi tetap muat. */
+@media (max-height: 720px) {
+  .film-stage[data-layout="stack"] .facts {
+    display: none;
+  }
+  .film-stage[data-layout="stack"] .chapter-body {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+@media (max-height: 620px) {
+  .film-stage[data-layout="stack"] .facts {
+    display: none;
+  }
+  .hero-copy {
+    bottom: 76px;
+  }
+  .hero-sub {
+    display: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .hero-title {
+    font-size: 38px;
+  }
+}
+
+@media (max-height: 500px) {
+  .hero-eyebrow {
+    display: none;
+  }
+  .film-stage[data-layout="stack"] .chapter-body {
+    -webkit-line-clamp: 2;
+  }
+  .film-stage[data-layout="stack"] .chapter-end .chapter-body,
+  .film-stage[data-layout="stack"] .chapter-end .hero-cta .btn + .btn {
+    display: none;
+  }
+  .film-stage[data-layout="stack"] .chapter-end .hero-cta {
+    margin-top: 12px;
+  }
+  .scroll-cue {
+    display: none;
+  }
+}
+
+/* ---------- Tanpa animasi: film menjadi deretan gambar diam ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .film {
+    height: auto;
+  }
+  .film-stage {
+    position: relative;
+    height: auto;
+    overflow: visible;
+  }
+  .film-canvas,
+  .film-rail,
+  .film-skip,
+  .scroll-cue {
+    display: none;
+  }
+  .film-poster,
+  .film-shade {
+    height: 100vh;
+    height: 100svh;
+  }
+  .film-ui {
+    position: relative;
+    height: auto;
+    pointer-events: auto;
+  }
+  .hero-copy {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+    max-width: none;
+    padding: 0 var(--pad) 96px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    visibility: visible !important;
+  }
+  .chapters {
+    position: relative;
+    left: auto;
+    top: auto;
+    width: auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 36px 28px;
+    padding: 64px var(--pad);
+  }
+  .chapter {
+    position: relative;
+    inset: auto;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    justify-content: flex-start;
+  }
+  .chapter-still {
+    display: block;
+    order: -1;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+    margin-bottom: 20px;
+  }
+  .chapter-title {
+    font-size: clamp(28px, 3vw, 40px);
+  }
+  .facts,
+  .film-stage[data-layout="stack"] .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 26px;
+  }
+  .film-stage[data-layout="stack"] .facts > div {
+    display: block;
+  }
+}
