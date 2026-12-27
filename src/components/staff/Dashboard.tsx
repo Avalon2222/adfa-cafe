@@ -4,9 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../Icon";
 import { useLang, useT } from "../Lang";
+import { Qr } from "../Qr";
+import { Modal } from "./Modal";
 import { TABLES } from "@/content/floor";
 import { CATEGORIES, INGREDIENTS, MENU, itemById } from "@/content/menu";
-import { ringkas, rupiah } from "@/lib/i18n";
+import { site } from "@/content/site";
+import { localize, ringkas, rupiah } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
 import { seedReservations } from "@/lib/seed";
 import { lastDays, salesOn, slowItems, stockToday, summarize, toCsv, topItems } from "@/lib/stats";
@@ -16,7 +19,7 @@ import { addDays, atWib, dayName, hm, hoursFor, pad, shortDate, wib } from "@/li
 import { toast } from "@/lib/ui";
 import { update, useStore } from "@/lib/useStore";
 
-type Range = "today" | "7" | "30";
+type Range = "today" | "yesterday" | "7" | "30";
 type Tip = { x: number; y: number; title: string; rows: { key?: string; name: string; value: string }[] } | null;
 
 const TIP_WIDTH = 176;
@@ -192,13 +195,14 @@ function Split({ title, parts, format }: { title: string; parts: { name: string;
 }
 
 function Delta({ now, before, label }: { now: number; before: number; label: string }) {
+  const lang = useLang();
   if (!before) return <p className="kpi-delta">{label}: –</p>;
   const change = (now - before) / before;
   const up = change >= 0;
   return (
     <p className="kpi-delta" data-up={up}>
       <span>
-        {up ? "▲" : "▼"} {Math.abs(change * 100).toFixed(Math.abs(change) < 0.1 ? 1 : 0).replace(".", ",")}%
+        {up ? "▲" : "▼"} {Math.abs(change * 100).toFixed(Math.abs(change) < 0.1 ? 1 : 0).replace(".", lang === "en" ? "." : ",")}%
       </span>{" "}
       {label}
     </p>
@@ -220,6 +224,51 @@ function Card({ title, sub, children, action, wide }: { title: string; sub?: str
   );
 }
 
+function tableUrl(id: string, lang: Lang): string {
+  return `${site.url}${localize(lang, "/menu")}?meja=${id}`;
+}
+
+/** Lembar cetak: satu kartu QR untuk tiap meja, asli dan bisa dipindai. */
+function TableCodes({ onClose }: { onClose: () => void }) {
+  const lang = useLang();
+  const t = useT();
+  return (
+    <Modal label={t("Kode QR meja", "Table QR codes")} onClose={onClose} className="modal-codes">
+      <header className="modal-head">
+        <div>
+          <h2>{t("Kode QR meja", "Table QR codes")}</h2>
+          <p>{t(`${TABLES.length} kartu, siap dicetak`, `${TABLES.length} cards, ready to print`)}</p>
+        </div>
+        <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="modal-body">
+        <ul className="codes" data-print>
+          {TABLES.map((table) => (
+            <li key={table.id}>
+              <span>ADFA CAFE</span>
+              <Qr value={tableUrl(table.id, lang)} size={132} label={t(`Kode QR meja ${table.id}`, `QR code for table ${table.id}`)} />
+              <b>
+                {t("Meja", "Table")} {table.id}
+              </b>
+              <small>{t("Pindai untuk memesan", "Scan to order")}</small>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <footer className="modal-foot">
+        <button className="btn btn-ghost" type="button" onClick={onClose}>
+          {t("Tutup", "Close")}
+        </button>
+        <button className="btn btn-primary" type="button" onClick={() => window.print()}>
+          <Icon name="print" width={18} height={18} /> {t("Cetak", "Print")}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
 export function Dashboard() {
   const lang = useLang();
   const t = useT();
@@ -231,9 +280,14 @@ export function Dashboard() {
   const [allStock, setAllStock] = useState(false);
   const [soldPick, setSoldPick] = useState("");
   const [rankBy, setRankBy] = useState<"qty" | "revenue">("qty");
+  const [sheet, setSheet] = useState(false);
 
   useEffect(() => {
-    setNow(Date.now());
+    const start = Date.now();
+    setNow(start);
+    // Sebelum kafe buka belum ada angka hari ini, jadi yang dibuka lebih dulu laporan kemarin.
+    const clock = wib(start);
+    if (clock.minutes < hoursFor(clock.weekday).open + 30) setRange("yesterday");
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -242,27 +296,33 @@ export function Dashboard() {
     if (!now) return null;
     const clock = wib(now);
     const today = clock.key;
-    const count = range === "today" ? 1 : Number(range);
-    const days = lastDays(today, count);
+    const single = range === "today" || range === "yesterday";
+    const count = single ? 1 : Number(range);
+    const last = range === "yesterday" ? addDays(today, -1) : today;
+    const days = lastDays(last, count);
     // Pembanding yang adil: periode sebelumnya dipotong pada jam yang sama dengan sekarang.
-    const previousDays = lastDays(addDays(today, range === "today" ? -7 : -count), count);
+    const previousDays = lastDays(addDays(last, single ? -7 : -count), count);
     const cut = (key: string, sales: Sale[], last: boolean) => (last ? sales.filter((sale) => sale.at <= atWib(key, clock.hour, clock.minute)) : sales);
     const perDay = days.map((key) => ({ key, sales: salesOn(store, key, now) }));
     const sales = perDay.flatMap((day) => day.sales);
-    const before = previousDays.flatMap((key, index) => cut(key, salesOn(store, key, now), index === previousDays.length - 1));
+    const before = previousDays.flatMap((key, index) => cut(key, salesOn(store, key, now), range !== "yesterday" && index === previousDays.length - 1));
     const summary = summarize(sales);
     const previous = summarize(before);
 
     let points: Point[];
     let average = 0;
-    if (range === "today") {
-      const hours = hoursFor(clock.weekday);
+    if (single) {
+      const hours = hoursFor(wib(atWib(last, 12)).weekday);
       // Garis pembanding: rata-rata hari yang sama pada empat minggu terakhir.
       const typical = new Array<number>(24).fill(0);
-      for (let week = 1; week <= 4; week++) summarize(salesOn(store, addDays(today, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
+      for (let week = 1; week <= 4; week++) summarize(salesOn(store, addDays(last, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
       points = [];
-      for (let hour = Math.floor(hours.open / 60); hour < Math.ceil(hours.close / 60); hour++) {
-        points.push({ label: pad(hour), long: `${pad(hour)}${lang === "en" ? ":00" : ".00"}–${pad(hour + 1)}${lang === "en" ? ":00" : ".00"}`, value: hour > clock.hour ? null : summary.byHour[hour]!, orders: summary.ordersByHour[hour]!, typical: typical[hour]! });
+      // Pesanan yang dicoba di luar jam buka tetap mendapat kolomnya sendiri.
+      const busy = summary.ordersByHour.flatMap((value, hour) => (value > 0 ? [hour] : []));
+      const first = Math.min(Math.floor(hours.open / 60), ...busy);
+      const until = Math.max(Math.ceil(hours.close / 60), ...busy.map((hour) => hour + 1));
+      for (let hour = first; hour < until; hour++) {
+        points.push({ label: pad(hour), long: `${pad(hour)}${lang === "en" ? ":00" : ".00"}–${pad(hour + 1)}${lang === "en" ? ":00" : ".00"}`, value: range === "today" && hour > clock.hour ? null : summary.byHour[hour]!, orders: summary.ordersByHour[hour]!, typical: typical[hour]! });
       }
     } else {
       points = perDay.map((day) => {
@@ -274,7 +334,7 @@ export function Dashboard() {
       average = full.length ? full.reduce((sum, point) => sum + (point.value || 0), 0) / full.length : 0;
     }
 
-    const todaySales = perDay[perDay.length - 1]!.sales;
+    const todaySales = last === today ? perDay[perDay.length - 1]!.sales : salesOn(store, today, now);
     const hours = hoursFor(clock.weekday);
     const stock = stockToday(todaySales, now, hours.close).sort((a, b) => a.ratio - b.ratio);
     const top = topItems(summary, MENU.length);
@@ -287,7 +347,10 @@ export function Dashboard() {
   if (!data) return <div className="dash"><div className="dash-skeleton card" aria-hidden="true" /></div>;
 
   const { summary, previous, clock } = data;
-  const compare = range === "today" ? t(`dari ${dayName(clock.weekday, "id")} lalu, jam yang sama`, `vs last ${dayName(clock.weekday, "en")}, same time`) : t(`dari ${range} hari sebelumnya`, `vs the previous ${range} days`);
+  const single = range === "today" || range === "yesterday";
+  const weekday = wib(atWib(data.days[data.days.length - 1]!, 12)).weekday;
+  const dayLabel = range === "yesterday" ? t("Kemarin", "Yesterday") : t("Hari ini", "Today");
+  const compare = range === "today" ? t(`dari ${dayName(weekday, "id")} lalu, jam yang sama`, `vs last ${dayName(weekday, "en")}, same time`) : range === "yesterday" ? t(`dari ${dayName(weekday, "id")} sebelumnya`, `vs the ${dayName(weekday, "en")} before`) : t(`dari ${range} hari sebelumnya`, `vs the previous ${range} days`);
   const lowStock = data.stock.filter((row) => row.level !== "aman");
   const soonOut = data.stock.find((row) => row.runsOutAt !== null && row.level !== "habis");
   const best = data.top[0];
@@ -301,31 +364,31 @@ export function Dashboard() {
     const url = URL.createObjectURL(new Blob([`\ufeff${toCsv(data.sales)}`], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `adfa-cafe-penjualan-${data.days[0]}_${data.today}.csv`;
+    link.download = `adfa-cafe-penjualan-${single ? data.days[0] : `${data.days[0]}_${data.today}`}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     toast(t(`${data.sales.length} transaksi diunduh`, `${data.sales.length} sales downloaded`));
   };
 
   const insights: { icon: string; text: string }[] = [
-    { icon: "clock", text: t(`Jam tersibuk ${pad(data.peak)}.00–${pad(data.peak + 1)}.00, menyumbang ${summary.revenue ? Math.round((summary.byHour[data.peak]! / summary.revenue) * 100) : 0}% omzet periode ini. Pastikan dua barista di bar pada jam itu.`, `The busiest hour is ${pad(data.peak)}:00–${pad(data.peak + 1)}:00, bringing in ${summary.revenue ? Math.round((summary.byHour[data.peak]! / summary.revenue) * 100) : 0}% of this period's revenue. Keep two baristas on the bar then.`) },
+    ...(summary.orders ? [{ icon: "clock", text: t(`Jam tersibuk ${pad(data.peak)}.00–${pad(data.peak + 1)}.00, menyumbang ${summary.revenue ? Math.round((summary.byHour[data.peak]! / summary.revenue) * 100) : 0}% omzet periode ini. Pastikan dua barista di bar pada jam itu.`, `The busiest hour is ${pad(data.peak)}:00–${pad(data.peak + 1)}:00, bringing in ${summary.revenue ? Math.round((summary.byHour[data.peak]! / summary.revenue) * 100) : 0}% of this period's revenue. Keep two baristas on the bar then.`) }] : [{ icon: "clock", text: t("Belum ada penjualan hari ini. Kafe buka pukul ", "No sales yet today. The cafe opens at ") + hm(hoursFor(clock.weekday).open, lang) + "." }]),
     ...(best ? [{ icon: "star", text: t(`${itemById(best.id)?.name.id} paling laku: ${best.qty} terjual, ${rupiah(best.revenue)}.`, `${itemById(best.id)?.name.en} sells best: ${best.qty} sold, ${rupiah(best.revenue)}.`) }] : []),
     { icon: "leaf", text: t(`Paling jarang dipesan 7 hari terakhir: ${data.slow.map((id) => itemById(id)?.name.id).join(", ")}. Coba jadikan paket dengan minuman terlaris.`, `Least ordered in the last 7 days: ${data.slow.map((id) => itemById(id)?.name.en).join(", ")}. Try bundling them with a best-selling drink.`) },
     ...(soonOut ? [{ icon: "bell", text: t(`${INGREDIENTS.find((entry) => entry.id === soonOut.id)?.name.id} diperkirakan habis sekitar pukul ${hm(soonOut.runsOutAt!, "id")}, sebelum tutup.`, `${INGREDIENTS.find((entry) => entry.id === soonOut.id)?.name.en} is likely to run out around ${hm(soonOut.runsOutAt!, "en")}, before closing.`) }] : []),
-    { icon: "cart", text: t(`${webShare}% omzet datang dari pesanan web dan QR meja, ${summary.orders ? Math.round((summary.memberOrders / summary.orders) * 100) : 0}% transaksi dari member.`, `${webShare}% of revenue comes from web and table-QR orders, and ${summary.orders ? Math.round((summary.memberOrders / summary.orders) * 100) : 0}% of sales are by members.`) },
+    ...(summary.orders ? [{ icon: "cart", text: t(`${webShare}% omzet datang dari pesanan web dan QR meja, ${summary.orders ? Math.round((summary.memberOrders / summary.orders) * 100) : 0}% transaksi dari member.`, `${webShare}% of revenue comes from web and table-QR orders, and ${summary.orders ? Math.round((summary.memberOrders / summary.orders) * 100) : 0}% of sales are by members.`) }] : []),
   ];
 
   return (
     <div className="dash">
       <div className="dash-filter">
         <div className="seg" role="group" aria-label={t("Rentang waktu", "Date range")}>
-          {(["today", "7", "30"] as Range[]).map((entry) => (
+          {(["today", "yesterday", "7", "30"] as Range[]).map((entry) => (
             <button key={entry} type="button" aria-pressed={range === entry} onClick={() => setRange(entry)}>
-              {entry === "today" ? t("Hari ini", "Today") : t(`${entry} hari`, `${entry} days`)}
+              {entry === "today" ? t("Hari ini", "Today") : entry === "yesterday" ? t("Kemarin", "Yesterday") : t(`${entry} hari`, `${entry} days`)}
             </button>
           ))}
         </div>
-        <p className="dash-range">{range === "today" ? `${dayName(clock.weekday, lang)}, ${shortDate(data.today, lang)} · ${t("sampai", "up to")} ${hm(clock.minutes, lang)}` : `${shortDate(data.days[0]!, lang)} – ${shortDate(data.today, lang)}`}</p>
+        <p className="dash-range">{range === "today" ? `${dayName(clock.weekday, lang)}, ${shortDate(data.today, lang)} · ${t("sampai", "up to")} ${hm(clock.minutes, lang)}` : range === "yesterday" ? `${dayName(weekday, lang)}, ${shortDate(data.days[0]!, lang)} · ${t("seharian", "full day")}` : `${shortDate(data.days[0]!, lang)} – ${shortDate(data.today, lang)}`}</p>
         <button className="btn btn-ghost btn-sm dash-csv" type="button" onClick={download}>
           <Icon name="download" width={16} height={16} /> {t("Unduh CSV", "Download CSV")}
         </button>
@@ -357,8 +420,8 @@ export function Dashboard() {
       <div className="dash-grid">
         <Card
           wide
-          title={range === "today" ? t("Omzet per jam", "Revenue by hour") : t("Omzet per hari", "Revenue by day")}
-          sub={range === "today" ? t("Dibandingkan rata-rata hari yang sama dalam empat minggu terakhir", "Against the average of the same weekday over the last four weeks") : t("Rata-rata dihitung tanpa hari ini, yang masih berjalan", "The average leaves out today, which is still running")}
+          title={single ? t("Omzet per jam", "Revenue by hour") : t("Omzet per hari", "Revenue by day")}
+          sub={single ? t("Dibandingkan rata-rata hari yang sama dalam empat minggu terakhir", "Against the average of the same weekday over the last four weeks") : t("Rata-rata dihitung tanpa hari ini, yang masih berjalan", "The average leaves out today, which is still running")}
           action={
             <button className="link" type="button" onClick={() => setTable((value) => !value)} aria-pressed={table}>
               {table ? t("Lihat grafik", "Show chart") : t("Lihat tabel", "Show table")}
@@ -367,9 +430,9 @@ export function Dashboard() {
         >
           <ul className="viz-legend">
             <li>
-              <i className="viz-key-bar" style={{ background: SERIES[0] }} /> {range === "today" ? t("Hari ini", "Today") : t("Omzet harian", "Daily revenue")}
+              <i className="viz-key-bar" style={{ background: SERIES[0] }} /> {single ? dayLabel : t("Omzet harian", "Daily revenue")}
             </li>
-            {range === "today" ? (
+            {single ? (
               <li>
                 <i className="viz-key-line" style={{ background: SERIES[1] }} /> {t("Biasanya", "Typical")}
               </li>
@@ -384,9 +447,9 @@ export function Dashboard() {
               <table className="dash-table">
                 <thead>
                   <tr>
-                    <th>{range === "today" ? t("Jam", "Hour") : t("Tanggal", "Date")}</th>
+                    <th>{single ? t("Jam", "Hour") : t("Tanggal", "Date")}</th>
                     <th className="right">{t("Omzet", "Revenue")}</th>
-                    {range === "today" && <th className="right">{t("Biasanya", "Typical")}</th>}
+                    {single && <th className="right">{t("Biasanya", "Typical")}</th>}
                     <th className="right">{t("Transaksi", "Sales")}</th>
                   </tr>
                 </thead>
@@ -395,7 +458,7 @@ export function Dashboard() {
                     <tr key={index}>
                       <td>{point.long}</td>
                       <td className="num right">{point.value === null ? "–" : rupiah(point.value)}</td>
-                      {range === "today" && <td className="num right">{rupiah(Math.round(point.typical || 0))}</td>}
+                      {single && <td className="num right">{rupiah(Math.round(point.typical || 0))}</td>}
                       <td className="num right">{point.value === null ? "–" : point.orders}</td>
                     </tr>
                   ))}
@@ -403,7 +466,7 @@ export function Dashboard() {
               </table>
             </div>
           ) : (
-            <TimeChart points={data.points} lang={lang} barName={range === "today" ? t("Hari ini", "Today") : t("Omzet", "Revenue")} lineName={range === "today" ? t("Biasanya", "Typical") : undefined} average={range === "today" ? undefined : data.average} />
+            <TimeChart points={data.points} lang={lang} barName={single ? dayLabel : t("Omzet", "Revenue")} lineName={single ? t("Biasanya", "Typical") : undefined} average={single ? undefined : data.average} />
           )}
         </Card>
 
@@ -551,11 +614,21 @@ export function Dashboard() {
           </div>
         </Card>
 
-
-
+        <Card title={t("Kode QR meja", "Table QR codes")} sub={t("Tamu memindai, menu terbuka dengan nomor mejanya", "Guests scan, and the menu opens with their table set")}>
+          <div className="qr-card">
+            <Qr value={tableUrl(TABLES[0]!.id, lang)} size={92} label={t(`Kode QR meja ${TABLES[0]!.id}`, `QR code for table ${TABLES[0]!.id}`)} />
+            <div>
+              <p>{t(`${TABLES.length} meja, satu kode per meja. Dicetak di kertas A4, tinggal digunting dan ditempel.`, `${TABLES.length} tables, one code each. Prints on A4: just cut and stick.`)}</p>
+              <button className="btn btn-dark btn-sm" type="button" onClick={() => setSheet(true)}>
+                <Icon name="print" width={16} height={16} /> {t("Lihat dan cetak semua", "Preview and print all")}
+              </button>
+            </div>
+          </div>
+        </Card>
       </div>
 
       <p className="dash-foot">{t("Riwayat penjualan di dashboard ini adalah data contoh yang dibangkitkan dengan pola kafe sungguhan (ramai pagi, makan siang, dan sore). Pesanan yang Anda buat di web atau kasir pada perangkat ini langsung ikut terhitung.", "The sales history here is sample data generated with real cafe patterns (busy mornings, lunch and late afternoon). Orders you place on the web or the POS on this device are counted straight away.")}</p>
+      {sheet && <TableCodes onClose={() => setSheet(false)} />}
     </div>
   );
 }

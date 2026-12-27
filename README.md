@@ -21,11 +21,11 @@ ADFA Cafe is a concept website for a coffee shop. The home page opens with a scr
 | **Film scroll** enam adegan dari rekaman asli: biji, giling, padatkan, seduh, tuang susu | **Kasir** (`/kasir`): pilih menu dan opsinya, meja, diskon, bayar tunai dengan kembalian, QRIS, atau debit |
 | **Menu** 35 item dengan pencarian, filter, dan tampilan produk layar penuh | Struk yang bisa dicetak, daftar pesanan hari ini, dan ringkasan shift |
 | Ukuran, susu, tingkat manis, es, dan catatan per item, harga ikut berubah | **Layar dapur** (`/dapur`): tiga kolom, penghitung waktu, filter stasiun bar, dapur, dan pastry |
-| **Keranjang**: makan di tempat, ambil sendiri, atau bawa pulang, plus kode promo | Tiket berubah warna setelah 3 dan 6 menit, dengan bunyi saat pesanan masuk |
-| Bayar dengan **QRIS simulasi** atau di kasir, lalu **lacak pesanan** sampai siap | **Dashboard** (`/dashboard`): omzet, transaksi, dan rata-rata dibanding periode sebelumnya |
+| **Keranjang**: makan di tempat, ambil sendiri, atau bawa pulang, pesanan bisa diubah lagi, plus kode promo | Tiket berubah warna setelah 3 dan 6 menit, dengan bunyi saat pesanan masuk |
+| Bayar dengan **QRIS simulasi** atau di kasir, hitung patungan, lalu **lacak pesanan** sampai siap | **Dashboard** (`/dashboard`): omzet, transaksi, dan rata-rata hari ini, kemarin, 7 hari, atau 30 hari |
 | **Reservasi** dengan denah 17 meja, meja yang sudah dipesan langsung terlihat | Grafik per jam dan per hari, menu terlaris, kanal, cara bayar, kategori |
 | **Kartu member** 9 stempel, hadiah minuman gratis, foto profil, dan QR | Stok bahan dengan perkiraan jam habis, catatan untuk pemilik, unduh CSV |
-| **Bara**, asisten yang merekomendasikan, memasukkan pesanan, dan mengisi formulir reservasi | Tandai menu habis, dan menu itu langsung hilang dari keranjang tamu |
+| **Bara**, asisten yang merekomendasikan, memasukkan pesanan, dan mengisi formulir reservasi | Tandai menu habis, dan cetak kode QR 17 meja dalam satu lembar A4 |
 
 Buka kasir atau layar dapur di tab kedua, lalu pesan dari tab pertama. Pesanan pindah antar-tab tanpa dimuat ulang.
 
@@ -98,7 +98,7 @@ src/
   app/api/chat        endpoint Bara
 public/film/          288 frame, versi laptop dan ponsel
 tools/film.py         memotong rekaman menjadi frame
-tests/                30 tes (node:test)
+tests/                36 tes (node:test)
 ```
 
 ## Menjalankan
@@ -106,7 +106,7 @@ tests/                30 tes (node:test)
 ```bash
 npm install
 npm run dev          # http://localhost:3000
-npm test             # 30 tes
+npm test             # 36 tes
 npm run typecheck
 ```
 

@@ -1291,9 +1291,30 @@
   }
 }
 
+/* Lembar cetak: hanya struk atau kartu QR yang sedang dibuka, tanpa halaman kosong di belakangnya. */
+@page kartu-meja {
+  size: A4;
+  margin: 10mm;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  html,
+  body,
+  .staff {
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  .pos:has(.modal) > :not(.modal),
+  .dash:has(.modal) > :not(.modal),
+  .modal-scrim,
+  .modal-head,
+  .modal-foot {
+    display: none !important;
+  }
+
+  .staff-main {
+    padding: 0;
   }
 
   .modal {
@@ -1302,26 +1323,106 @@
     padding: 0;
   }
 
-  .modal-box {
+  .modal-box,
+  .modal-body {
+    display: block;
+    width: auto;
     max-height: none;
+    padding: 0;
+    border-radius: 0;
+    background: #fff;
     box-shadow: none;
     overflow: visible;
     animation: none;
   }
 
-  #receipt,
-  #receipt * {
-    visibility: visible;
-  }
-
-  #receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
+  .receipt {
     width: 72mm;
     padding: 0;
     overflow: visible;
   }
+
+  /* 20 kartu per lembar A4, jadi semua meja cukup satu halaman. */
+  .codes {
+    page: kartu-meja;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 3mm !important;
+  }
+
+  .codes li {
+    break-inside: avoid;
+    gap: 0;
+    padding: 1.5mm;
+    line-height: 1.25;
+  }
+
+  .codes .qr {
+    width: 27mm;
+    height: 27mm;
+  }
+}
+
+/* ---------- Kode QR meja ---------- */
+
+.qr-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.qr-card .qr {
+  border: 1px solid var(--line);
+}
+
+.qr-card p {
+  margin-bottom: 12px;
+  font-size: 14.5px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 359px) {
+  .qr-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.modal-codes {
+  width: min(760px, 100%);
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+}
+
+.codes li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 14px 8px;
+  border: 1px dashed var(--line-2);
+  border-radius: 14px;
+  background: #fff;
+  color: #1b1613;
+  text-align: center;
+}
+
+.codes span {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+}
+
+.codes b {
+  font-size: 18px;
+  font-weight: 660;
+}
+
+.codes small {
+  font-size: 12px;
+  color: #6d645b;
 }
 
 /* ---------- Layar dapur ---------- */
@@ -2350,6 +2451,11 @@
   .dash-filter .seg {
     width: 100%;
     display: grid;
+    grid-auto-columns: auto;
+  }
+
+  .dash-filter .seg button {
+    padding: 0 8px;
   }
 
   .dash-range {
