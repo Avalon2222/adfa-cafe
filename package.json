@@ -1,6 +1,6 @@
 {
   "name": "adfa-cafe",
-  "description": "Situs kafe dengan film scroll, pesan dari meja, reservasi denah, kasir, layar dapur, dan dashboard pemilik.",
+  "description": "Situs kafe dengan film scroll, pesan dan bayar QR dari meja, reservasi denah, kasir, layar dapur, dan dashboard pemilik yang tersambung langsung.",
   "homepage": "https://cafe.adfastones.com",
   "version": "1.0.0",
   "private": true,
