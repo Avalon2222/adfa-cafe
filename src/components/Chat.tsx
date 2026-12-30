@@ -10,13 +10,14 @@ import { itemById } from "@/content/menu";
 import { answer, fallback, greeting } from "@/lib/chat/engine";
 import { detectLang } from "@/lib/chat/nlu";
 import type { ChatAction, ChatApiReply, ChatButton, ChatContext, ChatReply } from "@/lib/chat/types";
-import { rupiah } from "@/lib/i18n";
+import { barePath, rupiah } from "@/lib/i18n";
 import { glideTo } from "@/lib/nav";
 import { defaultOpts, unitPrice } from "@/lib/pricing";
-import { addToCart, makingSeconds } from "@/lib/store";
+import { awaiting, makingSeconds } from "@/lib/room";
+import { addToCart, runningOrders } from "@/lib/store";
 import type { State } from "@/lib/store";
 import { openCart, openProduct, setChat, useUi } from "@/lib/ui";
-import { getState, update, useStore } from "@/lib/useStore";
+import { deviceId, getState, update, useStore } from "@/lib/useStore";
 import "./chat.css";
 
 type Message = { id: number; from: "user" | "bara"; text: string; items?: string[]; buttons?: ChatButton[]; chips?: string[]; ai?: boolean };
@@ -24,16 +25,15 @@ type Message = { id: number; from: "user" | "bara"; text: string; items?: string
 const STORAGE = "adfa-cafe:chat";
 const NUDGE = "adfa-cafe:chat-nudge";
 const MAX_LENGTH = 300;
-const PLACE_PATH = { menu: "/menu", reservasi: "/reservasi", member: "/member", pesanan: "/pesanan" } as const;
+const PLACE_PATH = { menu: "/menu", reservasi: "/reservasi", member: "/member", pesanan: "/pesanan", demo: "/demo" } as const;
 
 /** Keadaan pengunjung untuk Bara. Nama dan nomor telepon tidak ikut. */
 function contextFrom(state: State, lang: "id" | "en", now: number): ChatContext {
-  const orders = state.orders
-    .filter((order) => order.channel === "web" && !order.sim && (order.status === "new" || order.status === "making" || order.status === "ready"))
+  const orders = runningOrders(state, deviceId(), false, now)
     .slice(0, 3)
     .map((order) => ({
       no: order.no,
-      status: order.status as "new" | "making" | "ready",
+      status: awaiting(order) ? ("unpaid" as const) : (order.status as "new" | "making" | "ready"),
       secondsLeft: order.status === "making" ? Math.max(0, Math.round(makingSeconds(order) - (now - order.makingAt) / 1000)) : 0,
       where: order.mode === "dinein" ? `${lang === "en" ? "Table" : "Meja"} ${tableById(order.table)?.id || order.table}` : `${lang === "en" ? "Pick-up" : "Ambil"} ${order.pickupNext ? (lang === "en" ? "tomorrow " : "besok ") : ""}${order.pickupAt}`,
     }));
@@ -76,6 +76,9 @@ export function Chat() {
   const panelRef = useRef<HTMLDivElement>(null);
   const counter = useRef(1);
   const busy = useRef(false);
+
+  // Di HP panggung demo tombolnya menutupi total pesanan, jadi di halaman pesanan tidak ditampilkan.
+  const quiet = store.ready && window.self !== window.top && pathname.endsWith("/pesanan");
 
   // Percakapan bertahan selama tab ini terbuka, juga setelah halaman dimuat ulang.
   useEffect(() => {
@@ -149,6 +152,8 @@ export function Chat() {
 
   // Ajakan kecil sekali per kunjungan, setelah pengunjung melewati film pembuka.
   useEffect(() => {
+    // Di HP panggung demo ajakannya hanya menutupi menu.
+    if (window.self !== window.top) return;
     if (ui.chat) {
       setNudge(false);
       // Yang sudah membuka chat tidak perlu diajak lagi.
@@ -211,7 +216,7 @@ export function Chat() {
         openCart();
         return;
       }
-      const here = pathname.replace(/^\/(en|id)(?=\/|$)/, "") || "/";
+      const here = barePath(pathname);
       if (action.to in PLACE_PATH) {
         const path = PLACE_PATH[action.to as keyof typeof PLACE_PATH];
         // Sudah di halaman reservasi: formulirnya diisi di tempat, tanpa pindah halaman.
@@ -288,9 +293,9 @@ export function Chat() {
 
   return (
     <div className="chat-root" data-open={ui.chat}>
-      {!ui.chat && (
+      {!ui.chat && !quiet && (
         <>
-          {nudge && (
+          {nudge && !pathname.endsWith("/pesanan") && (
             <button className="chat-nudge" type="button" onClick={() => setChat(true)}>
               {t("Bingung pilih? Tanya Bara, biar dipilihkan.", "Not sure what to have? Ask Bara.")}
             </button>

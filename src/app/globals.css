@@ -473,6 +473,27 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.spinner {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* Datang lewat QR meja: tautan ke layar staf tidak ditampilkan. */
+html[data-guest="true"] [data-staff-only] {
+  display: none;
+}
+
 /* ---------- Header ---------- */
 
 .header {
@@ -593,6 +614,11 @@ html[data-film] .header-in {
   color: #fff;
 }
 
+.nav .nav-demo {
+  border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
+  margin-left: 6px;
+}
+
 .header-right {
   display: flex;
   align-items: center;
@@ -698,6 +724,11 @@ html[data-film] .header-in {
   white-space: nowrap;
 }
 
+.order-pill[data-stage="waiting"] {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
 html[data-film="hero"] .order-pill {
   background: rgba(255, 255, 255, 0.92);
 }
@@ -801,6 +832,23 @@ html[data-film="hero"] .order-pill {
   }
 }
 
+/* Di HP paling kecil nama kafe dan nomor pesanan berbagi tempat dengan keranjang dan menu. */
+@media (max-width: 350px) {
+  .header .brand {
+    gap: 7px;
+    font-size: 17px;
+  }
+
+  .header .brand svg {
+    width: 25px;
+    height: 25px;
+  }
+
+  .header .order-pill {
+    padding-inline: 9px;
+  }
+}
+
 @media (max-width: 420px) {
   .order-pill span.long {
     display: none;
@@ -830,6 +878,7 @@ html[data-film="hero"] .order-pill {
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(420px, calc(100vw - 28px));
   padding: 11px 16px;
   border-radius: 999px;
@@ -854,6 +903,13 @@ html[data-film="hero"] .order-pill {
   from {
     opacity: 0;
     transform: translate(-50%, 12px);
+  }
+}
+
+@keyframes toast-side {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
   }
 }
 

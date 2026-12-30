@@ -25,7 +25,7 @@ export function MenuCard({ item, soldOut, eager = false }: { item: Item; soldOut
     toast(t(`${item.name.id} masuk keranjang`, `${item.name.en} added to your cart`));
   };
   return (
-    <article className="mcard" data-sold={soldOut}>
+    <article className="mcard" id={`menu-${item.id}`} data-sold={soldOut}>
       <button className="mcard-open" type="button" onClick={() => openProduct(item.id)} aria-label={t(`Lihat ${item.name.id}`, `View ${item.name.en}`)}>
         <span className="mcard-img">
           <img src={`/menu/${item.id}.webp`} alt="" width={720} height={720} loading={eager ? "eager" : "lazy"} decoding="async" />

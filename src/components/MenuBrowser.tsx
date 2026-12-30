@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useLang, useT } from "./Lang";
 import { MenuCard } from "./MenuCard";
+import { TableBar } from "./TableBar";
 import { CATEGORIES, MENU } from "@/content/menu";
 import type { CategoryId } from "@/content/menu";
 import { plural } from "@/lib/i18n";
@@ -70,6 +71,7 @@ export function MenuBrowser() {
 
   return (
     <div className="menu">
+      <TableBar />
       <div className="menu-bar" data-menu-bar>
         <div className="menu-tabs" role="tablist" aria-label={t("Kategori menu", "Menu categories")}>
           <button type="button" role="tab" aria-selected={category === "semua"} onClick={() => setCategory("semua")}>

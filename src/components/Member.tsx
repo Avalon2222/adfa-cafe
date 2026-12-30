@@ -7,10 +7,10 @@ import { useHref, useLang, useT } from "./Lang";
 import { Qr } from "./Qr";
 import { rupiah } from "@/lib/i18n";
 import { REWARD_CAP, STAMPS_PER_REWARD } from "@/lib/pricing";
-import { joinMember, leaveMember, updateMember } from "@/lib/store";
+import { joinMember, leaveMember, myOrders, updateMember } from "@/lib/store";
 import { clock, longDate, monthName, wib } from "@/lib/time";
 import { toast } from "@/lib/ui";
-import { update, useStore } from "@/lib/useStore";
+import { deviceId, update, useStore } from "@/lib/useStore";
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 
@@ -338,7 +338,7 @@ export function Member() {
           <h2 className="label">{t("Riwayat stempel", "Stamp history")}</h2>
           <ul className="mem-log">
             {member.log.slice(0, 8).map((entry, index) => {
-              const order = store.orders.find((candidate) => candidate.id === entry.ref);
+              const order = myOrders(store, deviceId()).find((candidate) => candidate.id === entry.ref);
               const what = entry.ref === "welcome" ? t("Hadiah selamat datang", "Welcome gift") : entry.kind === "redeem" ? t(`Minuman gratis dipakai${order ? ` di pesanan #${order.no}` : ""}`, `Free drink used${order ? ` on order #${order.no}` : ""}`) : t(`Pesanan${order ? ` #${order.no}` : ""}`, `Order${order ? ` #${order.no}` : ""}`);
               return (
                 <li key={`${entry.at}-${index}`}>

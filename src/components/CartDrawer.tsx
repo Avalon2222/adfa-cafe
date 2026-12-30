@@ -5,16 +5,16 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { useHref, useLang, useT } from "./Lang";
-import { Qr } from "./Qr";
 import { TABLES, ZONES } from "@/content/floor";
 import { itemById } from "@/content/menu";
-import { plural, rupiah } from "@/lib/i18n";
+import { barePath, plural, rupiah } from "@/lib/i18n";
 import { useLayer } from "@/lib/layer";
 import { describeOpts, PROMOS, totals } from "@/lib/pricing";
-import { checkout, setCartQty, setMeta, usedPromo, waitMinutes } from "@/lib/store";
+import { MAX_PARTS, randomCode, splitParts } from "@/lib/room";
+import { clearCart, setCartQty, setMeta, usedPromo, waitMinutes } from "@/lib/store";
 import { openState, pickupSlots } from "@/lib/time";
 import { closeCart, dismissCart, openLine, setCartStep, toast, useUi } from "@/lib/ui";
-import { update, useStore } from "@/lib/useStore";
+import { deviceId, send, update, useLive, useStore } from "@/lib/useStore";
 
 export function CartDrawer() {
   const ui = useUi();
@@ -31,22 +31,22 @@ function Drawer() {
   const store = useStore();
   const [now, setNow] = useState(0);
   const [promoInput, setPromoInput] = useState(store.meta.promo);
+  const { link } = useLive();
   const [method, setMethod] = useState<"qris" | "nanti">("qris");
-  const [checking, setChecking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState("");
   const [people, setPeople] = useState(1);
   const layerRef = useRef<HTMLDivElement>(null);
-  const timer = useRef(0);
+  // Tanda pengenalnya tetap sama saat dicoba ulang, supaya sinyal yang putus tidak membuat pesanan dobel.
+  const ticket = useRef({ id: "", payment: "" });
   const step = store.cart.length === 0 ? "cart" : ui.cartStep;
-  const promoUsed = usedPromo(store, store.meta.promo);
+  const promoUsed = usedPromo(store, store.meta.promo, deviceId());
   const sum = totals(store.cart, { promo: promoUsed ? "" : store.meta.promo, redeem: store.meta.redeem && Boolean(store.member?.rewards) });
   const member = store.member;
 
   useLayer(layerRef, closeCart);
 
-  useEffect(() => {
-    setNow(Date.now());
-    return () => window.clearTimeout(timer.current);
-  }, []);
+  useEffect(() => setNow(Date.now()), []);
 
   const pickup = useMemo(() => (now ? pickupSlots(now) : { next: false, times: [] }), [now]);
   const pickupLabel = (time: string) => `${pickup.next ? t("Besok, ", "Tomorrow, ") : ""}${lang === "en" ? time : time.replace(":", ".")}`;
@@ -59,7 +59,9 @@ function Drawer() {
 
   const closed = now ? !openState(now).open : false;
   const wait = waitMinutes(store, store.cart);
-  const detailsOk = store.meta.name.trim().length > 0 && (store.meta.mode === "dinein" ? Boolean(store.meta.table) : Boolean(store.meta.pickupAt));
+  // Di meja cukup nomor mejanya. Nama hanya perlu untuk pesanan yang dipanggil di konter.
+  const detailsOk = store.meta.mode === "dinein" ? Boolean(store.meta.table) : Boolean(store.meta.pickupAt) && store.meta.name.trim().length > 0;
+  const parts = splitParts(sum.total, people);
 
   const applyPromo = () => {
     const code = promoInput.trim().toUpperCase();
@@ -67,27 +69,54 @@ function Drawer() {
     update((state) => setMeta(state, { promo: code }));
   };
 
-  const place = (pay: "qris" | "nanti") => {
-    const result = { order: null as ReturnType<typeof checkout>["order"] };
-    update((state) => {
-      const out = checkout(state, pay, Date.now());
-      result.order = out.order;
-      return out.state;
+  const place = async () => {
+    if (sending) return;
+    setSending(true);
+    setProblem("");
+    if (!ticket.current.id) ticket.current = { id: `o${randomCode(12).toLowerCase()}`, payment: randomCode(6) };
+    const { meta, cart } = store;
+    const ack = await send({
+      k: "order",
+      ...ticket.current,
+      lines: cart.map(({ itemId, qty, opts, note }) => ({ itemId, qty, opts, note })),
+      mode: meta.mode,
+      table: meta.table,
+      pickupAt: meta.pickupAt,
+      pickupNext: meta.pickupNext,
+      name: meta.name,
+      note: meta.note,
+      promo: promoUsed ? "" : meta.promo,
+      redeem: meta.redeem && Boolean(member?.rewards),
+      member: Boolean(member),
+      pay: sum.total > 0 ? method : "qris",
+      parts: people,
     });
-    if (!result.order) return;
+    setSending(false);
+    if (!ack.ok) {
+      if (ack.error === "soldout" && ack.items?.length) {
+        const names = ack.items.map((id) => itemById(id)?.name[lang]).filter(Boolean).join(", ");
+        update((state) => ({ ...state, cart: state.cart.filter((line) => !ack.items!.includes(line.itemId)) }));
+        ticket.current = { id: "", payment: "" };
+        toast(t(`${names} baru saja habis dan dikeluarkan dari keranjang.`, `${names} just sold out and was taken out of your cart.`), "warn");
+        setCartStep("cart");
+      } else if (ack.error === "table") {
+        setCartStep("details");
+        toast(t("Pilih nomor meja dulu.", "Choose a table first."), "warn");
+      } else {
+        if (ack.error !== "offline" && ack.error !== "busy") ticket.current = { id: "", payment: "" };
+        setProblem(t("Pesanan belum terkirim. Periksa sambungan internet, lalu coba lagi. Pesanan tidak akan dobel.", "The order hasn't gone through. Check your connection and try again. It won't be placed twice."));
+      }
+      return;
+    }
+    update(clearCart);
     dismissCart();
-    toast(t(`Pesanan #${result.order.no} diterima`, `Order #${result.order.no} received`));
+    if (method === "nanti" && sum.total > 0) toast(t("Pesanan masuk ke kasir dan dapur", "Your order is with the cashier and kitchen"));
     router.replace(href("/pesanan"));
-  };
-
-  const payQris = () => {
-    setChecking(true);
-    timer.current = window.setTimeout(() => place("qris"), 1500);
   };
 
   // Di halaman yang sama cukup ditutup, supaya entri riwayat milik keranjang ikut terhapus.
   const leaveTo = (path: string) => () => {
-    if (pathname.replace(/^\/en(?=\/|$)/, "") === path) closeCart();
+    if (barePath(pathname) === path) closeCart();
     else dismissCart();
   };
 
@@ -220,7 +249,7 @@ function Drawer() {
               )}
 
               <label className="field">
-                <span>{t("Nama pemesan", "Name for the order")}</span>
+                <span>{store.meta.mode === "dinein" ? t("Nama pemesan (opsional)", "Name for the order (optional)") : t("Nama pemesan", "Name for the order")}</span>
                 <input className="input" value={store.meta.name} maxLength={40} autoComplete="given-name" onChange={(event) => update((state) => setMeta(state, { name: event.target.value }))} placeholder={t("Dipanggil saat pesanan siap", "Called out when it's ready")} />
               </label>
               <label className="field">
@@ -279,7 +308,7 @@ function Drawer() {
                   {t("Pilih pembayaran", "Choose payment")} <Icon name="arrow" />
                 </button>
               </div>
-              {!detailsOk && <p className="note">{store.meta.mode === "dinein" ? t("Isi nomor meja dan nama dulu.", "Add a table number and a name first.") : t("Isi nama dulu.", "Add a name first.")}</p>}
+              {!detailsOk && <p className="note">{store.meta.mode === "dinein" ? t("Pilih nomor meja dulu.", "Choose a table first.") : t("Isi nama dulu.", "Add a name first.")}</p>}
             </footer>
           </>
         ) : (
@@ -312,62 +341,81 @@ function Drawer() {
                 </p>
               </div>
 
-              <div className="split-bill">
-                <div>
-                  <b>{t("Patungan", "Split the bill")}</b>
-                  <small aria-live="polite">{people > 1 ? t(`${rupiah(Math.ceil(sum.total / people / 100) * 100)} per orang`, `${rupiah(Math.ceil(sum.total / people / 100) * 100)} each`) : t("Bagi rata total ini per orang", "Share this total evenly")}</small>
-                </div>
-                <div className="stepper stepper-sm" role="group" aria-label={t("Jumlah orang", "Number of people")}>
-                  <button type="button" onClick={() => setPeople((value) => Math.max(1, value - 1))} disabled={people === 1} aria-label={t("Kurangi", "Decrease")}>
-                    −
+              {sum.total > 0 && (
+                <div className="ways" role="radiogroup" aria-label={t("Cara bayar", "Payment method")}>
+                  <button type="button" role="radio" aria-checked={method === "qris"} className="way" onClick={() => setMethod("qris")}>
+                    <span className="way-icon">
+                      <Icon name="qr" />
+                    </span>
+                    <span>
+                      <b>{t("Bayar sekarang pakai QR", "Pay now with a QR code")}</b>
+                      <small>{t("Begitu lunas, pesanan langsung terkonfirmasi di kasir dan dapur.", "Once it's paid, the order is confirmed with the cashier and kitchen at once.")}</small>
+                    </span>
+                    <i className="way-dot" />
                   </button>
-                  <span>{people}</span>
-                  <button type="button" onClick={() => setPeople((value) => Math.min(12, value + 1))} aria-label={t("Tambah", "Increase")}>
-                    +
+                  <button type="button" role="radio" aria-checked={method === "nanti"} className="way" onClick={() => setMethod("nanti")}>
+                    <span className="way-icon">
+                      <Icon name="pos" />
+                    </span>
+                    <span>
+                      <b>{t("Bayar di kasir", "Pay at the counter")}</b>
+                      <small>{t("Pesanan dibuat dulu, bayarnya nanti: tunai, debit, atau QR.", "We start on it now and you pay later by cash, debit or QR.")}</small>
+                    </span>
+                    <i className="way-dot" />
                   </button>
-                </div>
-              </div>
-
-              <div className="seg seg-block" role="group" aria-label={t("Cara bayar", "Payment method")}>
-                <button type="button" aria-pressed={method === "qris"} onClick={() => setMethod("qris")}>
-                  QRIS
-                </button>
-                <button type="button" aria-pressed={method === "nanti"} disabled={checking} onClick={() => setMethod("nanti")}>
-                  {t("Bayar di kasir", "Pay at the counter")}
-                </button>
-              </div>
-
-              {method === "qris" ? (
-                <div className="pay card">
-                  <Qr value={`ADFA CAFE DEMO | ${sum.total} | bukan pembayaran sungguhan`} size={168} label={t("Kode QR simulasi pembayaran", "Simulated payment QR code")} />
-                  <div>
-                    <p className="pill pill-amber">{t("Simulasi", "Simulation")}</p>
-                    <p className="pay-amount num">{rupiah(sum.total)}</p>
-                    <p className="note">{t("Ini contoh alur QRIS. Tidak ada uang yang berpindah: tekan tombol di bawah untuk melanjutkan.", "This shows the QRIS flow. No money moves: press the button below to continue.")}</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="pay pay-later card">
-                  <Icon name="pos" width={28} height={28} />
-                  <p>{t("Pesanan langsung masuk ke dapur. Pembayaran dilakukan di kasir, tunai, debit, atau QRIS.", "The order goes straight to the kitchen. You pay at the counter by cash, debit or QRIS.")}</p>
                 </div>
               )}
+
+              {method === "qris" && sum.total > 0 && (
+                <div className="split-bill card">
+                  <div>
+                    <b>{t("Patungan", "Split the bill")}</b>
+                    <small aria-live="polite">{people > 1 ? t(`${people} orang, masing-masing ${rupiah(parts[parts.length - 1]!)}`, `${people} people, ${rupiah(parts[parts.length - 1]!)} each`) : t("Satu QR bisa dibayar beberapa orang dari HP masing-masing", "One QR code can be paid by several people on their own phones")}</small>
+                  </div>
+                  <div className="stepper stepper-sm" role="group" aria-label={t("Jumlah orang", "Number of people")}>
+                    <button type="button" onClick={() => setPeople((value) => Math.max(1, value - 1))} disabled={people === 1} aria-label={t("Kurangi", "Decrease")}>
+                      −
+                    </button>
+                    <span>{people}</span>
+                    <button type="button" onClick={() => setPeople((value) => Math.min(MAX_PARTS, value + 1))} disabled={people === MAX_PARTS} aria-label={t("Tambah", "Increase")}>
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <p className="pay-demo">
+                <Icon name="info" width={17} height={17} />
+                {t("Pembayarannya simulasi: QR-nya bisa dipindai dan statusnya berjalan sungguhan, tapi tidak ada uang yang berpindah.", "Payment is simulated: the QR scans and every status is live, but no money moves.")}
+              </p>
               {closed && <p className="note note-warn">{t("Kafe sedang tutup pada jam ini. Di demo, pesanan tetap bisa dicoba.", "The cafe is closed at this hour. In this demo you can still try an order.")}</p>}
+              {link === "lost" && !problem && <p className="note note-warn">{t("Sambungan terputus, sedang mencoba lagi…", "Connection lost, trying again…")}</p>}
+              {problem && (
+                <p className="note note-bad" role="alert">
+                  {problem}
+                </p>
+              )}
             </div>
             <footer className="drawer-foot">
               <div className="foot-row">
-                <button className="btn btn-ghost" type="button" onClick={() => setCartStep("details")} disabled={checking}>
+                <button className="btn btn-ghost" type="button" onClick={() => setCartStep("details")} disabled={sending}>
                   {t("Kembali", "Back")}
                 </button>
-                {method === "qris" ? (
-                  <button className="btn btn-primary" type="button" onClick={payQris} disabled={checking}>
-                    {checking ? t("Memeriksa pembayaran…", "Checking payment…") : t("Saya sudah bayar", "I've paid")}
-                  </button>
-                ) : (
-                  <button className="btn btn-primary" type="button" onClick={() => place("nanti")}>
-                    {t("Kirim pesanan", "Send the order")}
-                  </button>
-                )}
+                <button className="btn btn-primary" type="button" onClick={() => void place()} disabled={sending}>
+                  {sending ? (
+                    <>
+                      <i className="spinner" /> {t("Mengirim…", "Sending…")}
+                    </>
+                  ) : method === "qris" && sum.total > 0 ? (
+                    <>
+                      <Icon name="qr" /> {t(`Buat QR ${rupiah(sum.total)}`, `Create QR for ${rupiah(sum.total)}`)}
+                    </>
+                  ) : (
+                    <>
+                      {t("Kirim pesanan", "Send the order")} <Icon name="arrow" />
+                    </>
+                  )}
+                </button>
               </div>
             </footer>
           </>

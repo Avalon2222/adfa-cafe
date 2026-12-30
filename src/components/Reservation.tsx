@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { FloorPlan } from "./FloorPlan";
 import { Icon } from "./Icon";
 import { useLang, useT } from "./Lang";
 import { Qr } from "./Qr";
@@ -15,32 +16,6 @@ import { toast } from "@/lib/ui";
 import { update, useStore } from "@/lib/useStore";
 
 const DAYS_AHEAD = 14;
-
-/** Kursi digambar di sekeliling meja supaya denah terbaca seperti denah, bukan kotak-kotak. */
-function chairs(table: Table): { x: number; y: number }[] {
-  const out: { x: number; y: number }[] = [];
-  const gap = 15;
-  if (table.round) {
-    return [
-      { x: table.x - gap, y: table.y + table.h / 2 },
-      { x: table.x + table.w + gap, y: table.y + table.h / 2 },
-    ];
-  }
-  if (table.zone === "jendela") {
-    for (let i = 0; i < table.seats; i++) out.push({ x: table.x + ((i + 0.5) * table.w) / table.seats, y: table.y + table.h + gap });
-    return out;
-  }
-  let seats = table.seats;
-  if (seats >= 8) {
-    out.push({ x: table.x - gap, y: table.y + table.h / 2 }, { x: table.x + table.w + gap, y: table.y + table.h / 2 });
-    seats -= 2;
-  }
-  const top = Math.ceil(seats / 2);
-  const bottom = seats - top;
-  for (let i = 0; i < top; i++) out.push({ x: table.x + ((i + 0.5) * table.w) / top, y: table.y - gap });
-  for (let i = 0; i < bottom; i++) out.push({ x: table.x + ((i + 0.5) * table.w) / bottom, y: table.y + table.h + gap });
-  return out;
-}
 
 /** Jam yang bisa dipilih: di dalam jam buka, dan untuk hari ini paling cepat 30 menit lagi. */
 function slotsOn(date: string, now: number): string[] {
@@ -92,17 +67,7 @@ export function Reservation() {
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
   const [done, setDone] = useState<Booking | null>(null);
-  const [portrait, setPortrait] = useState(false);
   const doneRef = useRef<HTMLElement>(null);
-
-  // Di layar sempit denah diputar jadi tegak supaya meja tetap cukup besar untuk diketuk.
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 640px)");
-    const sync = () => setPortrait(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
 
   // "Hari ini" baru dihitung di browser, supaya halaman statis tidak membawa tanggal saat build.
   useEffect(() => {
@@ -172,8 +137,6 @@ export function Reservation() {
   }, [time, pax, date, busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Koordinat denah ditulis mendatar; di HP sumbu x dan y ditukar.
-  const box = (x: number, y: number, width: number, height: number) => (portrait ? { x: y, y: x, width: height, height: width } : { x, y, width, height });
-  const line = (x1: number, y1: number, x2: number, y2: number) => (portrait ? { x1: y1, y1: x1, x2: y2, y2: x2 } : { x1, y1, x2, y2 });
 
   const selected = tableById(tableId);
   const freeCount = TABLES.filter((table) => stateOf(table) === "free").length;
@@ -358,85 +321,17 @@ export function Reservation() {
             </button>
           </header>
 
-          <svg className="plan" data-portrait={portrait} viewBox={portrait ? "0 0 620 1000" : "0 0 1000 620"} role="group" aria-label={t("Denah ADFA Cafe", "ADFA Cafe floor plan")}>
-            <defs>
-              <pattern id="plan-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <rect width="8" height="8" fill="#ece6dc" />
-                <rect width="2.4" height="8" fill="#d6ccbd" />
-              </pattern>
-            </defs>
-            {/* Ruang dalam, ruang rapat, dan teras. */}
-            <rect className="plan-room" {...box(24, 20, 640, 580)} rx="10" />
-            <rect className="plan-room" {...box(706, 20, 270, 186)} rx="10" />
-            <rect className="plan-terrace" {...box(706, 250, 270, 350)} rx="10" />
-            <line className="plan-window" {...line(236, 20, 632, 20)} />
-            <rect className="plan-bar" {...box(44, 56, 150, 270)} rx="8" />
-            <line className="plan-door" {...line(330, 600, 440, 600)} />
-            {(
-              [
-                [119, 186, "BAR", "BAR", true],
-                [119, 208, "& KASIR", "& COUNTER", true],
-                [432, 138, "JENDELA", "WINDOW", false],
-                [432, 462, "RUANG TENGAH", "MAIN ROOM", false],
-                [119, 362, "SOFA", "SOFA", false],
-                [841, 190, "RUANG RAPAT", "MEETING ROOM", false],
-                [841, 578, "TERAS", "TERRACE", false],
-                [385, 588, "PINTU", "ENTRANCE", false],
-              ] as [number, number, string, string, boolean][]
-            ).map(([x, y, id, en, onBar]) => {
-              // Pada denah tegak, dua baris tulisan di bar tetap bertumpuk ke bawah.
-              const at = portrait ? (onBar ? { x: 191, y: 112 + (y - 186) } : { x: y, y: x }) : { x, y };
-              return (
-                <text key={id} className="plan-label" data-bar={onBar} x={at.x} y={at.y + (portrait && !onBar ? 5 : 0)} textAnchor="middle">
-                  {t(id, en)}
-                </text>
-              );
-            })}
-
-            {TABLES.map((table) => {
-              const state = table.id === tableId ? "picked" : stateOf(table);
-              const label =
-                state === "taken"
-                  ? t(`Meja ${table.id}, ${table.seats} kursi, sudah dipesan`, `Table ${table.id}, ${table.seats} seats, booked`)
-                  : state === "small"
-                    ? t(`Meja ${table.id}, ${table.seats} kursi, terlalu kecil`, `Table ${table.id}, ${table.seats} seats, too small`)
-                    : t(`Meja ${table.id}, ${table.seats} kursi, ${state === "picked" ? "dipilih" : "kosong"}`, `Table ${table.id}, ${table.seats} seats, ${state === "picked" ? "selected" : "free"}`);
-              const top = box(table.x, table.y, table.w, table.h);
-              const tall = Math.min(top.width, top.height) > 50;
-              return (
-                <g
-                  key={table.id}
-                  className="plan-table"
-                  data-state={state}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={label}
-                  aria-pressed={state === "picked"}
-                  onClick={() => pick(table)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      pick(table);
-                    }
-                  }}
-                >
-                  <rect className="plan-hit" x={top.x - 9} y={top.y - 9} width={top.width + 18} height={top.height + 18} />
-                  {chairs(table).map((chair, index) => (
-                    <circle key={index} className="plan-chair" cx={portrait ? chair.y : chair.x} cy={portrait ? chair.x : chair.y} r="8.5" />
-                  ))}
-                  <rect className="plan-top" {...top} rx={table.round ? top.width / 2 : 10} />
-                  <text className="plan-id" x={top.x + top.width / 2} y={top.y + top.height / 2 + (tall ? -1 : 7)} textAnchor="middle">
-                    {table.id}
-                  </text>
-                  {tall && (
-                    <text className="plan-seats" x={top.x + top.width / 2} y={top.y + top.height / 2 + 20} textAnchor="middle">
-                      {table.seats} {t("kursi", "seats")}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+          <FloorPlan
+            stateOf={(table) => (table.id === tableId ? "picked" : stateOf(table))}
+            pressed={tableId}
+            onPick={pick}
+            labelOf={(table) => {
+              const state = stateOf(table);
+              const seats = t(`Meja ${table.id}, ${table.seats} kursi`, `Table ${table.id}, ${table.seats} seats`);
+              if (table.id === tableId) return `${seats}, ${t("dipilih", "selected")}`;
+              return `${seats}, ${state === "taken" ? t("sudah dipesan", "booked") : state === "small" ? t("terlalu kecil", "too small") : t("kosong", "free")}`;
+            }}
+          />
 
           <ul className="plan-legend" aria-hidden="true">
             <li data-state="free">{t("Kosong", "Free")}</li>

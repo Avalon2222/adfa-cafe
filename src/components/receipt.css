@@ -1,0 +1,55 @@
+/* Struk, dipakai di kasir, halaman pesanan, dan halaman bayar. */
+
+.receipt {
+  padding: 24px 24px 18px;
+  background: #fff;
+  color: #1b1613;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.receipt p {
+  margin: 0;
+}
+
+.receipt > p:not(.receipt-row) {
+  text-align: center;
+}
+
+.receipt-brand {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+}
+
+.receipt hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px dashed #b9b0a4;
+}
+
+.receipt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.receipt-row span:last-child {
+  flex: none;
+  text-align: right;
+}
+
+.receipt-sub {
+  padding-left: 16px;
+  color: #6d645b;
+}
+
+.receipt-total {
+  margin: 6px 0 !important;
+  padding: 6px 0;
+  border-top: 1px dashed #b9b0a4;
+  border-bottom: 1px dashed #b9b0a4;
+  font-size: 15px;
+  font-weight: 700;
+}
