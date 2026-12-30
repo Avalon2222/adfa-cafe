@@ -6,11 +6,14 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, Mark } from "./Icon";
 import { useHref, useLang, useT } from "./Lang";
 import { LangSwitch } from "./LangSwitch";
+import { barePath } from "@/lib/i18n";
 import { handleAnchorClick } from "@/lib/nav";
 import { openCart } from "@/lib/ui";
-import { useStore } from "@/lib/useStore";
+import { awaiting } from "@/lib/room";
+import { runningOrders } from "@/lib/store";
+import { deviceId, useLive, useStore } from "@/lib/useStore";
 
-const STATUS = { new: ["Diterima", "Received"], making: ["Sedang dibuat", "Being made"], ready: ["Siap", "Ready"] } as const;
+const STATUS = { waiting: ["Bayar", "Pay"], new: ["Diterima", "Received"], making: ["Sedang dibuat", "Being made"], ready: ["Siap", "Ready"] } as const;
 
 export function Header() {
   const lang = useLang();
@@ -23,7 +26,9 @@ export function Header() {
   const count = store.cart.reduce((sum, line) => sum + line.qty, 0);
   const previous = useRef(count);
   const [bump, setBump] = useState(false);
-  const active = store.orders.find((order) => !order.sim && order.channel === "web" && (order.status === "new" || order.status === "making" || order.status === "ready"));
+  const { session, link } = useLive();
+  const active = store.ready ? runningOrders(store, deviceId(), link === "live" || link === "local", Date.now())[0] : undefined;
+  const stage = active && (awaiting(active) ? "waiting" : (active.status as "new" | "making" | "ready"));
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -74,7 +79,7 @@ export function Header() {
     { path: "/reservasi", label: t("Reservasi", "Reservations") },
     { path: "/member", label: t("Member", "Members") },
   ];
-  const bare = pathname === "/en" ? "/" : pathname.startsWith("/en/") ? pathname.slice(3) : pathname;
+  const bare = barePath(pathname);
 
   return (
     <>
@@ -90,10 +95,12 @@ export function Header() {
                 {link.label}
               </Link>
             ))}
-            <Link href={href("/#sistem")}>
-              {t("Sistem", "System")}
-              <span className="nav-badge">{t("demo", "demo")}</span>
-            </Link>
+            {!session.guest && (
+              <Link href={href("/demo")} className="nav-demo">
+                {t("Panggung demo", "Demo stage")}
+                <span className="nav-badge">live</span>
+              </Link>
+            )}
           </nav>
           <div className="header-right">
             <span className="concept">{t("Proyek konsep", "Concept project")}</span>
@@ -101,10 +108,10 @@ export function Header() {
               <LangSwitch names={{ id: "ID", en: "EN" }} />
             </div>
             {active && (
-              <Link className="order-pill" href={href("/pesanan")}>
+              <Link className="order-pill" data-stage={stage} href={href("/pesanan")}>
                 <span className="dot dot-live" />
                 <span className="num">#{active.no}</span>
-                <span className="long">{STATUS[active.status as keyof typeof STATUS][lang === "en" ? 1 : 0]}</span>
+                <span className="long">{STATUS[stage!][lang === "en" ? 1 : 0]}</span>
               </Link>
             )}
             <button className="icon-btn" type="button" data-cart-button onClick={() => openCart()} aria-label={t(`Keranjang, ${count} item`, `Cart, ${count} ${count === 1 ? "item" : "items"}`)}>
@@ -129,17 +136,24 @@ export function Header() {
             </Link>
           ))}
           <Link href={href("/pesanan")}>{t("Pesanan saya", "My orders")}</Link>
-          <hr />
-          <small>{t("Sistem di balik meja · demo", "Behind the counter · demo")}</small>
-          <Link href={href("/kasir")}>
-            {t("Kasir", "Point of sale")} <Icon name="pos" />
-          </Link>
-          <Link href={href("/dapur")}>
-            {t("Layar dapur", "Kitchen display")} <Icon name="kitchen" />
-          </Link>
-          <Link href={href("/dashboard")}>
-            Dashboard <Icon name="chart" />
-          </Link>
+          {!session.guest && (
+            <>
+              <hr />
+              <small>{t("Sistem di balik meja · demo", "Behind the counter · demo")}</small>
+              <Link href={href("/demo")}>
+                {t("Panggung demo", "Demo stage")} <Icon name="monitor" />
+              </Link>
+              <Link href={href("/kasir")}>
+                {t("Kasir", "Point of sale")} <Icon name="pos" />
+              </Link>
+              <Link href={href("/dapur")}>
+                {t("Layar dapur", "Kitchen display")} <Icon name="kitchen" />
+              </Link>
+              <Link href={href("/dashboard")}>
+                Dashboard <Icon name="chart" />
+              </Link>
+            </>
+          )}
           <hr />
           <div className="sheet-langs">
             <LangSwitch names={{ id: "Indonesia", en: "English" }} />

@@ -13,11 +13,13 @@ import { site } from "@/content/site";
 import { ringkas, rupiah } from "@/lib/i18n";
 import { glideTo } from "@/lib/nav";
 import { dayOrdersUntil } from "@/lib/seed";
+import { tableLink } from "@/lib/session";
 import { salesOn, summarize, topItems } from "@/lib/stats";
 import { addToCart, busyTables, tableFree } from "@/lib/store";
 import { dayName, hm, hoursFor, openState, pad, wib } from "@/lib/time";
 import { openProduct, toast } from "@/lib/ui";
-import { update, useStore } from "@/lib/useStore";
+import { update, useLive, useStore } from "@/lib/useStore";
+import { useOrigin } from "@/lib/useOrigin";
 
 /** Waktu sekarang, baru terisi setelah halaman hidup di browser. */
 function useNow(every = 30_000): number {
@@ -43,15 +45,14 @@ export function Today() {
 
   const figures = useMemo(() => {
     if (!now || !clockNow || !state) return null;
-    // Antrean: pesanan contoh delapan menit terakhir ditambah pesanan yang masih berjalan di perangkat ini.
+    // Antrean: pesanan contoh delapan menit terakhir ditambah pesanan yang masih berjalan di sesi demo ini.
     const seeded = state.open ? dayOrdersUntil(clockNow.key, now).filter((order) => now - order.at < 8 * 60_000).length : 0;
-    const live = store.orders.filter((order) => order.status === "new" || order.status === "making").length;
-    const queue = seeded + live;
+    const queue = seeded + store.open;
     const slot = `${pad(clockNow.hour)}:${clockNow.minute < 30 ? "00" : "30"}`;
     const busy = busyTables(store, clockNow.key);
     const free = state.open ? TABLES.filter((table) => tableFree(busy, table.id, slot)).length : 0;
     return { queue, wait: Math.min(25, 4 + queue * 2), free };
-  }, [now, clockNow?.key, clockNow?.minute, state?.open, store.orders, store.reservations]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [now, clockNow?.key, clockNow?.minute, state?.open, store.open, store.reservations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = !state
     ? ""
@@ -596,6 +597,8 @@ export function SystemSection() {
   const t = useT();
   const href = useHref();
   const store = useStore();
+  const { session } = useLive();
+  const origin = useOrigin();
   const now = useNow();
 
   const live = useMemo(() => {
@@ -607,17 +610,18 @@ export function SystemSection() {
       orders: summary.orders,
       revenue: summary.revenue,
       best: best ? itemById(best.id) : undefined,
-      making: store.orders.filter((order) => order.status === "new" || order.status === "making").length,
+      making: store.open || dayOrdersUntil(key, now).filter((order) => now - order.at < 8 * 60_000).length,
     };
   }, [now, store]);
 
-  const tableUrl = `${site.url}${lang === "en" ? "/en" : ""}/menu?meja=T3`;
+  // QR contoh ini membawa kode sesi peramban ini, jadi pesanan dari HP yang memindainya muncul di kasir di sini.
+  const tableUrl = store.ready ? tableLink(origin, lang, session.code, "T3") : `${site.url}${lang === "en" ? "/en" : ""}/menu?meja=T3`;
   const cards = [
     {
       icon: "pos",
       to: "/kasir",
       title: t("Kasir", "Point of sale"),
-      body: t("Ketuk menu, atur pilihan, terima tunai, debit, atau QRIS, cetak struk. Pesanan dari web masuk ke antrean yang sama.", "Tap items, set options, take cash, debit or QRIS, print the receipt. Web orders join the same queue."),
+      body: t("Pesanan dari HP berbunyi begitu lunas. Ada denah meja langsung, panggilan pelayan, QR yang mengonfirmasi sendiri, dan struk.", "Phone orders chime the moment they are paid. Live table map, waiter calls, QR payments that confirm themselves, and receipts."),
       figure: live ? t(`${live.orders} transaksi hari ini`, `${live.orders} sales today`) : "…",
       cta: t("Buka kasir", "Open the POS"),
     },
@@ -625,7 +629,7 @@ export function SystemSection() {
       icon: "kitchen",
       to: "/dapur",
       title: t("Layar dapur", "Kitchen display"),
-      body: t("Tiket bergerak dari Baru ke Dibuat lalu Siap, dengan penghitung waktu per tiket dan warna yang berubah saat mulai lama.", "Tickets move from New to Making to Ready, each with a timer that changes colour when it runs long."),
+      body: t("Tiket yang sudah dibayar muncul sendiri, tiap item bisa dicentang, dan HP pembeli ikut berbunyi saat tombol Siap ditekan.", "Paid tickets show up by themselves, each item can be ticked off, and the guest's phone chimes when you press Ready."),
       figure: live ? t(`${live.making} tiket sedang berjalan`, `${live.making} ${live.making === 1 ? "ticket" : "tickets"} in progress`) : "…",
       cta: t("Buka layar dapur", "Open the kitchen display"),
     },
@@ -633,23 +637,29 @@ export function SystemSection() {
       icon: "chart",
       to: "/dashboard",
       title: t("Dashboard pemilik", "Owner dashboard"),
-      body: t("Omzet per jam, menu terlaris, stok yang menipis, dan reservasi hari ini. Bisa dibuka dari HP sambil di rumah.", "Revenue by hour, best sellers, stock running low and today's bookings. Open it on your phone from home."),
+      body: t("Omzet bergerak tiap ada pembayaran. Ada kabar langsung, penilaian pembeli, menu terlaris, stok menipis, dan reservasi.", "Revenue moves with every payment. Live activity, guest ratings, best sellers, low stock and bookings."),
       figure: live ? t(`Omzet hari ini ${ringkas(live.revenue, "id")}`, `Today's revenue ${ringkas(live.revenue, "en")}`) : "…",
       cta: t("Buka dashboard", "Open the dashboard"),
     },
   ];
 
   return (
-    <section id="sistem" className="section system">
+    <section id="sistem" className="section system" data-staff-only>
       <div className="wrap">
         <Reveal className="section-head">
           <p className="eyebrow">{t("Sistem · bisa dicoba", "The system · try it")}</p>
           <h2 className="h2">{t("Yang dilihat tamu baru separuhnya.", "What guests see is only half of it.")}</h2>
-          <p className="lede">{t("Satu pesanan mengalir dari kode QR di meja ke kasir, tampil di layar dapur, lalu tercatat di dashboard pemilik. Buat pesanan di halaman menu, kemudian buka ketiga layar di bawah: pesanan Anda ada di sana.", "One order flows from the QR code on the table to the till, shows up on the kitchen display, then lands in the owner's dashboard. Place an order on the menu page, then open the three screens below: your order is there.")}</p>
+          <p className="lede">{t("Tamu memindai QR di meja, memilih, lalu membayar dari HP. Detik itu juga kasir berbunyi, tiketnya tampil di dapur, dan omzetnya tercatat di dashboard. Semuanya tersambung langsung antarperangkat.", "Guests scan the QR code on the table, choose, and pay from their phone. That very second the till chimes, the ticket appears in the kitchen, and the sale lands in the dashboard. Every device stays in sync.")}</p>
+          <div className="system-cta">
+            <Link className="btn btn-primary" href={href("/demo")}>
+              <Icon name="monitor" /> {t("Buka panggung demo", "Open the demo stage")}
+            </Link>
+            <span>{t("HP pembeli, kasir, dapur, dan dashboard di satu layar.", "The guest's phone, till, kitchen and dashboard on one screen.")}</span>
+          </div>
         </Reveal>
 
         <Reveal className="flow" aria-hidden="true">
-          {[t("Meja & web", "Table & web"), t("Kasir", "Till"), t("Dapur", "Kitchen"), t("Dashboard", "Dashboard")].map((label, index) => (
+          {[t("Scan QR meja", "Scan the table"), t("Bayar di HP", "Pay by phone"), t("Kasir", "Till"), t("Dapur", "Kitchen"), t("Dashboard", "Dashboard")].map((label, index) => (
             <span key={label} style={{ ["--i" as string]: index }}>
               <i className="mono">{index + 1}</i>
               {label}
@@ -683,7 +693,7 @@ export function SystemSection() {
           </div>
           <div className="tent-copy">
             <h3 className="display">{t("Kode QR di tiap meja, asli dan bisa dipindai.", "A QR code on every table, real and scannable.")}</h3>
-            <p>{t("Arahkan kamera HP ke kode ini: menu terbuka dengan nomor meja T3 sudah terisi, jadi tamu tinggal memilih dan membayar.", "Point your phone camera at this code: the menu opens with table T3 already filled in, so guests only choose and pay.")}</p>
+            <p>{t("Arahkan kamera HP ke kode ini: menu terbuka dengan meja T3 sudah terisi. Bayar dari HP, lalu buka kasir di layar ini: pesanannya sudah masuk.", "Point your phone camera at this code: the menu opens with table T3 already set. Pay on the phone, then open the till on this screen: the order is already there.")}</p>
             <Link className="link" href={href("/menu?meja=T3")}>
               {t("Coba tanpa memindai", "Try it without scanning")}
             </Link>

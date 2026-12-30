@@ -15,8 +15,8 @@ export function Footer({ lang }: { lang: Lang }) {
             <p className="footer-note">
               {L(
                 lang,
-                "ADFA Cafe adalah proyek konsep buatan ADFA STONES. Kafenya fiktif: alamat, nomor telepon, harga, dan angka penjualan di situs ini hanya contoh, dan pesanan yang Anda buat tidak benar-benar dikirim ke mana pun.",
-                "ADFA Cafe is a concept project by ADFA STONES. The cafe is fictional: the address, phone number, prices and sales figures here are examples, and the orders you place are not sent anywhere.",
+                "ADFA Cafe adalah proyek konsep buatan ADFA STONES. Kafenya fiktif: alamat, nomor telepon, harga, dan angka penjualan di situs ini hanya contoh. Pembayarannya simulasi, dan pesanan yang Anda buat hanya dikirim ke sesi demo ini, lalu dihapus otomatis.",
+                "ADFA Cafe is a concept project by ADFA STONES. The cafe is fictional: the address, phone number, prices and sales figures here are examples. Payments are simulated, and the orders you place only reach this demo session before being deleted automatically.",
               )}
             </p>
           </div>
@@ -48,9 +48,12 @@ export function Footer({ lang }: { lang: Lang }) {
               </li>
             </ul>
           </div>
-          <div>
+          <div data-staff-only>
             <h3>{L(lang, "Di balik meja", "Behind the counter")}</h3>
             <ul>
+              <li>
+                <Link href={to("/demo")}>{L(lang, "Panggung demo", "Demo stage")}</Link>
+              </li>
               <li>
                 <Link href={to("/kasir")}>{L(lang, "Kasir", "Point of sale")}</Link>
               </li>

@@ -900,7 +900,7 @@
 .flow {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin-bottom: clamp(22px, 3vw, 40px);
 }
 
@@ -930,20 +930,24 @@
 
 @keyframes flow {
   0%,
-  6% {
+  5% {
     left: 8px;
   }
-  27%,
-  33% {
-    left: calc(25% + 8px);
+  21%,
+  27% {
+    left: calc(20% + 8px);
   }
-  54%,
-  60% {
-    left: calc(50% + 8px);
+  43%,
+  49% {
+    left: calc(40% + 8px);
   }
-  81%,
+  65%,
+  71% {
+    left: calc(60% + 8px);
+  }
+  87%,
   100% {
-    left: calc(75% + 8px);
+    left: calc(80% + 8px);
   }
 }
 
@@ -966,6 +970,16 @@
   border: 1.5px solid rgba(245, 241, 234, 0.5);
   font-style: normal;
   font-size: 12px;
+}
+
+.system-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 8px;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.66);
 }
 
 .system-grid {
