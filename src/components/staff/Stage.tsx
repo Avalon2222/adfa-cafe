@@ -202,7 +202,7 @@ function KasirPanel({ orders, now, onPay, onReceipt }: { orders: Order[]; now: n
   const store = useStore();
   // Pesanan sungguhan dari HP selalu di atas pesanan contoh.
   const list = orders
-    .filter((order) => order.status !== "void" && (order.status !== "done" || !order.sim))
+    .filter((order) => order.status !== "void")
     .sort((a, b) => Number(a.sim) - Number(b.sim) || b.at - a.at)
     .slice(0, 8);
   return (
