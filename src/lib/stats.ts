@@ -2,18 +2,18 @@ import { INGREDIENTS, MENU, itemById } from "../content/menu.ts";
 import type { CategoryId } from "../content/menu.ts";
 import type { Line } from "./pricing.ts";
 import { dayOrders, dayOrdersUntil, hashText, random } from "./seed.ts";
-import { awaiting } from "./room.ts";
-import type { Order, Rating } from "./room.ts";
+import { awaiting, pastUntil } from "./room.ts";
+import type { Order, Rating, Room } from "./room.ts";
 import { addDays, wib } from "./time.ts";
 
 /** Satu transaksi untuk laporan, dari riwayat contoh maupun pesanan yang dibuat di sesi demo ini. */
 export type Sale = { id: string; at: number; channel: "web" | "kasir"; mode: "dinein" | "pickup" | "takeaway"; pay: "qris" | "tunai" | "debit" | "nanti"; total: number; lines: Line[]; member: boolean; live: boolean };
 
 /** Penjualan satu tanggal sampai `now`: riwayat contoh ditambah pesanan di sesi ini. QR yang belum dibayar tidak dihitung. */
-export function salesOn(state: { orders: Order[] }, key: string, now: number): Sale[] {
+export function salesOn(state: { orders: Order[]; shift?: Room["shift"] }, key: string, now: number): Sale[] {
   const today = wib(now).key;
   if (key > today) return [];
-  const seeded = (key === today ? dayOrdersUntil(key, now) : dayOrders(key)).map((order) => ({ ...order, live: false }));
+  const seeded = (key === today ? dayOrdersUntil(key, pastUntil(state.shift, now)) : dayOrders(key)).map((order) => ({ ...order, live: false }));
   const live = state.orders
     .filter((order) => order.day === key && order.status !== "void" && !awaiting(order))
     .map((order) => ({ id: order.id, at: order.at, channel: order.channel, mode: order.mode, pay: order.pay, total: order.total, lines: order.lines, member: order.member, live: true }));

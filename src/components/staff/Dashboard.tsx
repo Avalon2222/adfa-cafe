@@ -296,7 +296,7 @@ export function Dashboard() {
     if (clock.minutes < hoursFor(clock.weekday).open + 30) setRange("yesterday");
   }, []);
 
-  const { orders, reservations: booked } = store;
+  const { orders, shift, reservations: booked } = store;
   const data = useMemo(() => {
     if (!now) return null;
     const clock = wib(now);
@@ -308,9 +308,9 @@ export function Dashboard() {
     // Pembanding yang adil: periode sebelumnya dipotong pada jam yang sama dengan sekarang.
     const previousDays = lastDays(addDays(last, single ? -7 : -count), count);
     const cut = (key: string, sales: Sale[], last: boolean) => (last ? sales.filter((sale) => sale.at <= atWib(key, clock.hour, clock.minute)) : sales);
-    const perDay = days.map((key) => ({ key, sales: salesOn({ orders }, key, now) }));
+    const perDay = days.map((key) => ({ key, sales: salesOn({ orders, shift }, key, now) }));
     const sales = perDay.flatMap((day) => day.sales);
-    const before = previousDays.flatMap((key, index) => cut(key, salesOn({ orders }, key, now), range !== "yesterday" && index === previousDays.length - 1));
+    const before = previousDays.flatMap((key, index) => cut(key, salesOn({ orders, shift }, key, now), range !== "yesterday" && index === previousDays.length - 1));
     const summary = summarize(sales);
     const previous = summarize(before);
 
@@ -320,7 +320,7 @@ export function Dashboard() {
       const hours = hoursFor(wib(atWib(last, 12)).weekday);
       // Garis pembanding: rata-rata hari yang sama pada empat minggu terakhir.
       const typical = new Array<number>(24).fill(0);
-      for (let week = 1; week <= 4; week++) summarize(salesOn({ orders }, addDays(last, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
+      for (let week = 1; week <= 4; week++) summarize(salesOn({ orders, shift }, addDays(last, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
       points = [];
       // Pesanan yang dicoba di luar jam buka tetap mendapat kolomnya sendiri.
       const busy = summary.ordersByHour.flatMap((value, hour) => (value > 0 ? [hour] : []));
@@ -339,15 +339,15 @@ export function Dashboard() {
       average = full.length ? full.reduce((sum, point) => sum + (point.value || 0), 0) / full.length : 0;
     }
 
-    const todaySales = last === today ? perDay[perDay.length - 1]!.sales : salesOn({ orders }, today, now);
+    const todaySales = last === today ? perDay[perDay.length - 1]!.sales : salesOn({ orders, shift }, today, now);
     const hours = hoursFor(clock.weekday);
     const stock = stockToday(todaySales, now, hours.close).sort((a, b) => a.ratio - b.ratio);
     const top = topItems(summary, MENU.length);
-    const week = summarize(lastDays(today, 7).flatMap((key) => salesOn({ orders }, key, now)));
+    const week = summarize(lastDays(today, 7).flatMap((key) => salesOn({ orders, shift }, key, now)));
     const peak = summary.byHour.reduce((best, value, hour) => (value > summary.byHour[best]! ? hour : best), 0);
     const reservations = [...seedReservations(today).map((entry) => ({ ...entry, own: false })), ...booked.filter((entry) => entry.date === today && entry.status === "booked").map((entry) => ({ id: entry.id, date: entry.date, time: entry.time, pax: entry.pax, tableId: entry.tableId, name: entry.name, own: true }))].sort((a, b) => a.time.localeCompare(b.time));
     return { clock, today, sales, summary, previous, points, average, stock, top, slow: slowItems(week, 3), peak, reservations, days };
-  }, [now, range, orders, booked, lang]);
+  }, [now, range, orders, shift, booked, lang]);
 
   if (!data) return <div className="dash"><div className="dash-skeleton card" aria-hidden="true" /></div>;
 

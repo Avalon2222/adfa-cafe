@@ -59,6 +59,12 @@ function stepsDone(order: Order | undefined, seated: boolean): number {
 
 type View = { at: number; path: string };
 
+/** HP sungguhan tidak menampilkan batang gulir. */
+function bare(frame: HTMLIFrameElement) {
+  const root = frame.contentDocument?.documentElement;
+  if (root) root.style.scrollbarWidth = "none";
+}
+
 /** HP simulasi: dimulai dari kamera yang mengarah ke QR meja, lalu menjadi situs yang sebenarnya. */
 function Phone({ view, table, onOpen }: { view: View | null; table: string; onOpen: () => void }) {
   const lang = useLang();
@@ -90,7 +96,7 @@ function Phone({ view, table, onOpen }: { view: View | null; table: string; onOp
       </div>
       <div className="phone-screen" ref={box}>
         {view && size.width > 0 ? (
-          <iframe key={view.at} title={t("HP tamu", "Guest's phone")} src={href(view.path)} style={{ width: 390, height: size.height / scale, transform: `scale(${scale})` }} />
+          <iframe key={view.at} title={t("HP tamu", "Guest's phone")} src={href(view.path)} onLoad={(event) => bare(event.currentTarget)} style={{ width: 390, height: size.height / scale, transform: `scale(${scale})` }} />
         ) : (
           <button type="button" className="camera" onClick={onOpen} aria-label={t(`Scan QR meja ${table} dan buka menu`, `Scan the table ${table} QR and open the menu`)}>
             <img src="/img/int-c.webp" alt="" />
@@ -289,10 +295,11 @@ function DapurPanel({ orders, now }: { orders: Order[]; now: number }) {
 function DashboardPanel({ orders, now }: { orders: Order[]; now: number }) {
   const lang = useLang();
   const t = useT();
+  const { shift } = useStore();
   const { link } = useLive();
   const settled = link === "live" || link === "local";
   const minute = Math.floor(now / 60_000);
-  const sales = useMemo(() => (minute ? salesOn({ orders }, wib(minute * 60_000).key, minute * 60_000) : []), [orders, minute]);
+  const sales = useMemo(() => (minute ? salesOn({ orders, shift }, wib(minute * 60_000).key, minute * 60_000) : []), [orders, shift, minute]);
   const summary = useMemo(() => summarize(sales), [sales]);
   const qris = qrisReport(sales);
   const rating = ratingReport(orders, sales);

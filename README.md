@@ -116,7 +116,7 @@ src/
 live/                 server langsung: Cloudflare Worker dan Durable Object
 public/film/          288 frame, versi laptop dan ponsel
 tools/film.py         memotong rekaman menjadi frame
-tests/                57 tes (node:test)
+tests/                58 tes (node:test)
 ```
 
 ## Menjalankan
@@ -124,7 +124,7 @@ tests/                57 tes (node:test)
 ```bash
 npm install
 npm run dev          # http://localhost:3000
-npm test             # 57 tes
+npm test             # 58 tes
 npm run typecheck
 ```
 

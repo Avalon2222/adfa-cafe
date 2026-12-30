@@ -93,7 +93,8 @@ export type Room = {
   feed: Feed[];
   seq: number;
   soldOut: string[];
-  shift: { openedAt: number; float: number };
+  /** `pastAt`: riwayat contoh hari ini berhenti di sini. Sesudahnya, omzet hanya bertambah dari pesanan yang kelihatan di layar. */
+  shift: { openedAt: number; float: number; pastAt?: number };
   autoKitchen: boolean;
   simulate: boolean;
   lastSim: number;
@@ -238,12 +239,18 @@ function about(order: Order): Pick<Feed, "ref" | "no" | "table" | "name" | "chan
   return { ref: order.id, no: order.no, table: order.table, name: order.name, channel: order.channel, mode: order.mode, ...(order.sim ? { sim: true } : {}) };
 }
 
+/** Sampai kapan riwayat contoh hari ini dihitung. */
+export function pastUntil(shift: Room["shift"] | undefined, now: number): number {
+  const at = shift?.pastAt ?? 0;
+  return at && at < now && wib(at).key === wib(now).key ? at : now;
+}
+
 /** Nomor antrean melanjutkan pesanan contoh hari itu, jadi tidak selalu mulai dari 1. */
 function nextNumber(room: Room, now: number): number {
   const day = wib(now).key;
   const today = room.orders.filter((order) => order.day === day);
   // Pesanan lama bisa sudah dibuang dari penyimpanan, jadi nomor terakhir ikut diperhitungkan.
-  return Math.max(dayOrdersUntil(day, now).length + today.length, ...today.map((order) => order.no)) + 1;
+  return Math.max(dayOrdersUntil(day, pastUntil(room.shift, now)).length + today.length, ...today.map((order) => order.no)) + 1;
 }
 
 /** Menjaga penyimpanan tetap ringan: yang dibuang lebih dulu pesanan simulasi yang paling lama. */
@@ -585,12 +592,15 @@ function backfill(room: Room, now: number, minutesAgo: number[]): Room {
 /** Sesi baru tidak dimulai dari layar kosong: beberapa pesanan contoh sudah ada di tiap tahap. */
 export function openRoom(now: number, simulate = true): Room {
   const clock = wib(now);
-  const room: Room = { ...emptyRoom(now), simulate, shift: { openedAt: atWib(clock.key, 0, hoursFor(clock.weekday).open), float: 500_000 } };
+  const room: Room = { ...emptyRoom(now), simulate, shift: { openedAt: atWib(clock.key, 0, hoursFor(clock.weekday).open), float: 500_000, pastAt: now } };
   return simulate ? backfill(room, now, [27, 19, 13, 8, 5.5, 2.1, 1.6, 1, 0.55, 0.05]) : room;
 }
 
 /** Layar staf dibuka lagi setelah lama ditinggal: antreannya diisi sedikit supaya tidak kosong melompong. */
-export function refill(room: Room, now: number): Room {
+export function refill(before: Room, now: number): Room {
+  const last = Math.max(before.shift.pastAt ?? 0, before.orders[0]?.at ?? 0);
+  // Setelah lama ditinggal, riwayat contohnya menyusul sampai sekarang.
+  const room = now - last > 20 * 60_000 ? { ...before, shift: { ...before.shift, pastAt: now } } : before;
   if (!room.simulate || openCount(room.orders) > 0 || now - (room.orders[0]?.at ?? 0) < 60_000) return room;
   return backfill(room, now, [1.6, 1, 0.5]);
 }

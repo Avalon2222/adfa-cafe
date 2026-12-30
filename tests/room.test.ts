@@ -5,7 +5,8 @@ import { act, actOnce, awaiting, cleanCode, cleanText, diff, due, emptyRoom, inK
 import type { Action, Order, Room, Viewer, Who } from "../src/lib/room.ts";
 import { emptyShown } from "../src/lib/store.ts";
 import { dayOrdersUntil } from "../src/lib/seed.ts";
-import { atWib } from "../src/lib/time.ts";
+import { salesOn } from "../src/lib/stats.ts";
+import { atWib, wib } from "../src/lib/time.ts";
 
 const NOW = atWib("2026-12-28", 10, 30);
 const guest: Who = { staff: false, device: "hp-pembeli-1" };
@@ -295,4 +296,18 @@ test("meja tamu sungguhan bersih dari pesanan contoh, sebelum dan sesudah tamuny
   assert.equal(tableState(room, taken, NOW + 10_000, [taken]).state, "browsing");
   for (let i = 1; i <= 60; i++) room = simulateOrder(room, NOW + 10_000 + i * 1000);
   assert.equal(at(room).length, 0, "pesanan contoh berikutnya tidak memakai meja itu");
+});
+
+test("riwayat contoh berhenti saat sesi dibuka, jadi omzet hanya naik dari pesanan yang kelihatan", () => {
+  const room = openRoom(NOW);
+  const day = wib(NOW).key;
+  const later = NOW + 50 * 60_000;
+  assert.ok(dayOrdersUntil(day, later).length > dayOrdersUntil(day, NOW).length);
+  assert.equal(salesOn(room, day, later).length, salesOn(room, day, NOW).length);
+  const next = simulateOrder(room, later);
+  assert.equal(next.orders[0]!.no, room.orders[0]!.no + 1, "nomornya tidak melompat");
+  assert.equal(salesOn(next, day, later).length, salesOn(room, day, NOW).length + 1);
+  // Dibuka lagi setelah lama ditinggal: riwayatnya menyusul.
+  assert.equal(refill(room, later).shift.pastAt, later);
+  assert.equal(refill(room, NOW + 60_000).shift.pastAt, NOW);
 });
