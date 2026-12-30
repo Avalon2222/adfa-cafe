@@ -5,19 +5,22 @@ import type { ReactNode } from "react";
 import { Icon } from "../Icon";
 import { useLang, useT } from "../Lang";
 import { Qr } from "../Qr";
+import { SoldOutModal } from "./Calls";
+import { FeedList } from "./Feed";
+import { Hero } from "./Hero";
 import { Modal } from "./Modal";
 import { TABLES } from "@/content/floor";
 import { CATEGORIES, INGREDIENTS, MENU, itemById } from "@/content/menu";
-import { site } from "@/content/site";
-import { localize, ringkas, rupiah } from "@/lib/i18n";
+import { ringkas, rupiah } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
 import { seedReservations } from "@/lib/seed";
-import { lastDays, salesOn, slowItems, stockToday, summarize, toCsv, topItems } from "@/lib/stats";
+import { lastDays, MDR, qrisReport, ratingReport, salesOn, slowItems, stockToday, summarize, toCsv, topItems } from "@/lib/stats";
 import type { Sale } from "@/lib/stats";
-import { toggleSoldOut } from "@/lib/store";
+import { tableLink } from "@/lib/session";
 import { addDays, atWib, dayName, hm, hoursFor, pad, shortDate, wib } from "@/lib/time";
 import { toast } from "@/lib/ui";
-import { update, useStore } from "@/lib/useStore";
+import { useOrigin } from "@/lib/useOrigin";
+import { send, useClock, useLive, useScreen, useStore } from "@/lib/useStore";
 
 type Range = "today" | "yesterday" | "7" | "30";
 type Tip = { x: number; y: number; title: string; rows: { key?: string; name: string; value: string }[] } | null;
@@ -224,20 +227,18 @@ function Card({ title, sub, children, action, wide }: { title: string; sub?: str
   );
 }
 
-function tableUrl(id: string, lang: Lang): string {
-  return `${site.url}${localize(lang, "/menu")}?meja=${id}`;
-}
-
 /** Lembar cetak: satu kartu QR untuk tiap meja, asli dan bisa dipindai. */
-function TableCodes({ onClose }: { onClose: () => void }) {
+export function TableCodes({ onClose }: { onClose: () => void }) {
   const lang = useLang();
   const t = useT();
+  const origin = useOrigin();
+  const { session } = useLive();
   return (
     <Modal label={t("Kode QR meja", "Table QR codes")} onClose={onClose} className="modal-codes">
       <header className="modal-head">
         <div>
           <h2>{t("Kode QR meja", "Table QR codes")}</h2>
-          <p>{t(`${TABLES.length} kartu, siap dicetak`, `${TABLES.length} cards, ready to print`)}</p>
+          <p>{t(`${TABLES.length} kartu, siap dicetak. Semuanya tersambung ke sesi ${session.code}.`, `${TABLES.length} cards, ready to print. They all connect to session ${session.code}.`)}</p>
         </div>
         <button className="icon-btn" type="button" onClick={onClose} aria-label={t("Tutup", "Close")}>
           <Icon name="close" />
@@ -248,11 +249,11 @@ function TableCodes({ onClose }: { onClose: () => void }) {
           {TABLES.map((table) => (
             <li key={table.id}>
               <span>ADFA CAFE</span>
-              <Qr value={tableUrl(table.id, lang)} size={132} label={t(`Kode QR meja ${table.id}`, `QR code for table ${table.id}`)} />
+              <Qr value={tableLink(origin, lang, session.code, table.id)} size={132} label={t(`Kode QR meja ${table.id}`, `QR code for table ${table.id}`)} />
               <b>
                 {t("Meja", "Table")} {table.id}
               </b>
-              <small>{t("Pindai untuk memesan", "Scan to order")}</small>
+              <small>{t("Pindai, pesan, bayar", "Scan, order, pay")}</small>
             </li>
           ))}
         </ul>
@@ -269,29 +270,33 @@ function TableCodes({ onClose }: { onClose: () => void }) {
   );
 }
 
+const WORD_LABEL: Record<string, [string, string]> = { enak: ["Enak", "Tasty"], cepat: ["Cepat", "Quick"], ramah: ["Ramah", "Friendly"], bersih: ["Bersih", "Clean"], lama: ["Lama", "Slow"], "kurang-pas": ["Kurang pas", "Not quite right"] };
+
 export function Dashboard() {
   const lang = useLang();
   const t = useT();
   const pick = lang === "en" ? 1 : 0;
   const store = useStore();
-  const [now, setNow] = useState(0);
+  const now = useClock(30_000);
+  useScreen("dashboard");
+  const { session, link } = useLive();
+  // Angka awal dari server bukan pesanan baru, jadi belum dirayakan.
+  const settled = link === "live" || link === "local";
+  const origin = useOrigin();
   const [range, setRange] = useState<Range>("today");
   const [table, setTable] = useState(false);
   const [allStock, setAllStock] = useState(false);
-  const [soldPick, setSoldPick] = useState("");
+  const [managing, setManaging] = useState(false);
   const [rankBy, setRankBy] = useState<"qty" | "revenue">("qty");
   const [sheet, setSheet] = useState(false);
 
   useEffect(() => {
-    const start = Date.now();
-    setNow(start);
     // Sebelum kafe buka belum ada angka hari ini, jadi yang dibuka lebih dulu laporan kemarin.
-    const clock = wib(start);
+    const clock = wib(Date.now());
     if (clock.minutes < hoursFor(clock.weekday).open + 30) setRange("yesterday");
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
   }, []);
 
+  const { orders, reservations: booked } = store;
   const data = useMemo(() => {
     if (!now) return null;
     const clock = wib(now);
@@ -303,9 +308,9 @@ export function Dashboard() {
     // Pembanding yang adil: periode sebelumnya dipotong pada jam yang sama dengan sekarang.
     const previousDays = lastDays(addDays(last, single ? -7 : -count), count);
     const cut = (key: string, sales: Sale[], last: boolean) => (last ? sales.filter((sale) => sale.at <= atWib(key, clock.hour, clock.minute)) : sales);
-    const perDay = days.map((key) => ({ key, sales: salesOn(store, key, now) }));
+    const perDay = days.map((key) => ({ key, sales: salesOn({ orders }, key, now) }));
     const sales = perDay.flatMap((day) => day.sales);
-    const before = previousDays.flatMap((key, index) => cut(key, salesOn(store, key, now), range !== "yesterday" && index === previousDays.length - 1));
+    const before = previousDays.flatMap((key, index) => cut(key, salesOn({ orders }, key, now), range !== "yesterday" && index === previousDays.length - 1));
     const summary = summarize(sales);
     const previous = summarize(before);
 
@@ -315,7 +320,7 @@ export function Dashboard() {
       const hours = hoursFor(wib(atWib(last, 12)).weekday);
       // Garis pembanding: rata-rata hari yang sama pada empat minggu terakhir.
       const typical = new Array<number>(24).fill(0);
-      for (let week = 1; week <= 4; week++) summarize(salesOn(store, addDays(last, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
+      for (let week = 1; week <= 4; week++) summarize(salesOn({ orders }, addDays(last, -7 * week), now)).byHour.forEach((value, hour) => (typical[hour]! += value / 4));
       points = [];
       // Pesanan yang dicoba di luar jam buka tetap mendapat kolomnya sendiri.
       const busy = summary.ordersByHour.flatMap((value, hour) => (value > 0 ? [hour] : []));
@@ -334,15 +339,15 @@ export function Dashboard() {
       average = full.length ? full.reduce((sum, point) => sum + (point.value || 0), 0) / full.length : 0;
     }
 
-    const todaySales = last === today ? perDay[perDay.length - 1]!.sales : salesOn(store, today, now);
+    const todaySales = last === today ? perDay[perDay.length - 1]!.sales : salesOn({ orders }, today, now);
     const hours = hoursFor(clock.weekday);
     const stock = stockToday(todaySales, now, hours.close).sort((a, b) => a.ratio - b.ratio);
     const top = topItems(summary, MENU.length);
-    const week = summarize(lastDays(today, 7).flatMap((key) => salesOn(store, key, now)));
+    const week = summarize(lastDays(today, 7).flatMap((key) => salesOn({ orders }, key, now)));
     const peak = summary.byHour.reduce((best, value, hour) => (value > summary.byHour[best]! ? hour : best), 0);
-    const reservations = [...seedReservations(today).map((entry) => ({ ...entry, own: false })), ...store.reservations.filter((entry) => entry.date === today && entry.status === "booked").map((entry) => ({ id: entry.id, date: entry.date, time: entry.time, pax: entry.pax, tableId: entry.tableId, name: entry.name, own: true }))].sort((a, b) => a.time.localeCompare(b.time));
+    const reservations = [...seedReservations(today).map((entry) => ({ ...entry, own: false })), ...booked.filter((entry) => entry.date === today && entry.status === "booked").map((entry) => ({ id: entry.id, date: entry.date, time: entry.time, pax: entry.pax, tableId: entry.tableId, name: entry.name, own: true }))].sort((a, b) => a.time.localeCompare(b.time));
     return { clock, today, sales, summary, previous, points, average, stock, top, slow: slowItems(week, 3), peak, reservations, days };
-  }, [now, range, store, lang]);
+  }, [now, range, orders, booked, lang]);
 
   if (!data) return <div className="dash"><div className="dash-skeleton card" aria-hidden="true" /></div>;
 
@@ -358,6 +363,9 @@ export function Dashboard() {
   const rankMax = Math.max(1, ranked[0]?.[rankBy] || 0);
   const webShare = summary.revenue ? Math.round((summary.byChannel.web / summary.revenue) * 100) : 0;
   const stockRows = allStock ? data.stock : data.stock.slice(0, 7);
+  const qris = qrisReport(data.sales);
+  const rating = ratingReport(orders, data.sales);
+  const starMax = Math.max(1, ...rating.stars);
   const upcoming = data.reservations.filter((entry) => entry.time >= `${pad(clock.hour)}:${pad(clock.minute)}`);
 
   const download = () => {
@@ -397,7 +405,7 @@ export function Dashboard() {
       <div className="kpis">
         <div className="kpi kpi-hero card">
           <p className="kpi-label">{t("Omzet", "Revenue")}</p>
-          <p className="kpi-value">{rupiah(summary.revenue)}</p>
+          <Hero revenue={summary.revenue} live={range === "today" && settled} />
           <Delta now={summary.revenue} before={previous.revenue} label={compare} />
         </div>
         <div className="kpi card">
@@ -415,6 +423,61 @@ export function Dashboard() {
           <p className="kpi-value">{summary.itemsSold.toLocaleString("id-ID")}</p>
           <Delta now={summary.itemsSold} before={previous.itemsSold} label={compare} />
         </div>
+      </div>
+
+      <div className="dash-live">
+        <Card title={t("Aktivitas langsung", "Live activity")} sub={t("Dari HP tamu, kasir, dan dapur, begitu terjadi", "From guests' phones, the counter and the kitchen, as it happens")}>
+          <FeedList limit={8} />
+        </Card>
+        <Card title={t("Pembayaran QRIS", "QRIS payments")} sub={t(`${qris.count.toLocaleString("id-ID")} pembayaran pada rentang ini`, `${qris.count.toLocaleString("id-ID")} payments in this range`)}>
+          <dl className="qrisbox">
+            <div className="qrisbox-main">
+              <dt>{t("Diterima bersih", "Net received")}</dt>
+              <dd className="num">{rupiah(qris.net)}</dd>
+            </div>
+            <div>
+              <dt>{t("Dibayar tamu", "Paid by guests")}</dt>
+              <dd className="num">{rupiah(qris.amount)}</dd>
+            </div>
+            <div>
+              <dt>{t("Perkiraan biaya QRIS", "Estimated QRIS fee")}</dt>
+              <dd className="num">−{rupiah(qris.fee)}</dd>
+            </div>
+          </dl>
+          <p className="note">{t(`Dihitung dengan tarif usaha reguler sejak 1 Oktober 2026: gratis sampai ${rupiah(MDR.free)} per transaksi, 0,7% di atasnya. Biaya ini ditanggung kafe, bukan tamu.`, `Worked out with the regular merchant rate since 1 October 2026: free up to ${rupiah(MDR.free)} per payment, 0.7% above that. The cafe pays it, not the guest.`)}</p>
+        </Card>
+        <Card title={t("Penilaian tamu", "Guest ratings")} sub={t("Diisi dari HP setelah pesanan selesai", "Sent from the phone once an order is done")}>
+          {rating.count === 0 ? (
+            <p className="note">{t("Belum ada penilaian. Selesaikan satu pesanan, lalu beri bintang dari HP tamu.", "No ratings yet. Finish an order, then rate it from the guest's phone.")}</p>
+          ) : (
+            <div className="ratebox">
+              <p className="ratebox-avg">
+                <b className="num">{rating.average.toFixed(1).replace(".", lang === "en" ? "." : ",")}</b>
+                <small>{t(`dari ${rating.count} penilaian`, `from ${rating.count} ${rating.count === 1 ? "rating" : "ratings"}`)}</small>
+              </p>
+              <ul>
+                {[5, 4, 3, 2, 1].map((star) => (
+                  <li key={star} title={t(`${star} bintang: ${rating.stars[star - 1]} penilaian`, `${star} stars: ${rating.stars[star - 1]} ratings`)}>
+                    <span className="num">{star}</span>
+                    <i>
+                      <em style={{ width: `${(rating.stars[star - 1]! / starMax) * 100}%`, background: SERIES[0] }} />
+                    </i>
+                    <b className="num">{rating.stars[star - 1]}</b>
+                  </li>
+                ))}
+              </ul>
+              {rating.words.length > 0 && (
+                <p className="ratebox-words">
+                  {rating.words.slice(0, 4).map(([word, count]) => (
+                    <span key={word} className="pill pill-line">
+                      {WORD_LABEL[word]?.[pick] ?? word} <b className="num">{count}</b>
+                    </span>
+                  ))}
+                </p>
+              )}
+            </div>
+          )}
+        </Card>
       </div>
 
       <div className="dash-grid">
@@ -574,37 +637,20 @@ export function Dashboard() {
           </ul>
         </Card>
 
-        <Card title={t("Menu yang ditandai habis", "Items marked sold out")} sub={t("Langsung hilang dari tombol pesan di web dan kasir", "Disappears from ordering on the web and the POS straight away")}>
+        <div className="dash-stack">
+        <Card title={t("Menu yang ditandai habis", "Items marked sold out")} sub={t("Berlaku seketika di web, HP tamu, dan kasir", "Applies at once on the web, guests' phones and the POS")}>
           <div className="sold">
-            <div className="sold-add">
-              <select className="select" value={soldPick} onChange={(event) => setSoldPick(event.target.value)} aria-label={t("Pilih menu", "Choose an item")}>
-                <option value="">{t("Pilih menu…", "Choose an item…")}</option>
-                {MENU.filter((item) => !store.soldOut.includes(item.id)).map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name[lang]}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-dark btn-sm"
-                type="button"
-                disabled={!soldPick}
-                onClick={() => {
-                  update((state) => toggleSoldOut(state, soldPick));
-                  setSoldPick("");
-                }}
-              >
-                {t("Tandai habis", "Mark sold out")}
-              </button>
-            </div>
+            <button className="btn btn-dark btn-sm sold-open" type="button" onClick={() => setManaging(true)}>
+              {t("Atur menu habis", "Manage sold-out items")}
+            </button>
             {store.soldOut.length === 0 ? (
-              <p className="note">{t("Belum ada. Coba tandai satu menu, lalu buka halaman menu di tab lain.", "None yet. Mark one, then open the menu page in another tab.")}</p>
+              <p className="note">{t("Semua menu tersedia. Tandai satu, dan tombol pesannya mati di HP tamu saat itu juga.", "Everything is available. Mark one, and its order button switches off on guests' phones right away.")}</p>
             ) : (
               <ul className="sold-list">
                 {store.soldOut.map((id) => (
                   <li key={id}>
                     {itemById(id)?.name[lang]}
-                    <button type="button" onClick={() => update((state) => toggleSoldOut(state, id))}>
+                    <button type="button" onClick={() => void send({ k: "soldout", item: id, on: false })}>
                       {t("Tersedia lagi", "Back in stock")}
                     </button>
                   </li>
@@ -614,9 +660,9 @@ export function Dashboard() {
           </div>
         </Card>
 
-        <Card title={t("Kode QR meja", "Table QR codes")} sub={t("Tamu memindai, menu terbuka dengan nomor mejanya", "Guests scan, and the menu opens with their table set")}>
+        <Card title={t("Kode QR meja", "Table QR codes")} sub={t("Tamu memindai, pesan, dan bayar tanpa berdiri", "Guests scan, order and pay without getting up")}>
           <div className="qr-card">
-            <Qr value={tableUrl(TABLES[0]!.id, lang)} size={92} label={t(`Kode QR meja ${TABLES[0]!.id}`, `QR code for table ${TABLES[0]!.id}`)} />
+            <Qr value={tableLink(origin, lang, session.code, TABLES[0]!.id)} size={92} label={t(`Kode QR meja ${TABLES[0]!.id}`, `QR code for table ${TABLES[0]!.id}`)} />
             <div>
               <p>{t(`${TABLES.length} meja, satu kode per meja. Dicetak di kertas A4, tinggal digunting dan ditempel.`, `${TABLES.length} tables, one code each. Prints on A4: just cut and stick.`)}</p>
               <button className="btn btn-dark btn-sm" type="button" onClick={() => setSheet(true)}>
@@ -625,10 +671,12 @@ export function Dashboard() {
             </div>
           </div>
         </Card>
+        </div>
       </div>
 
-      <p className="dash-foot">{t("Riwayat penjualan di dashboard ini adalah data contoh yang dibangkitkan dengan pola kafe sungguhan (ramai pagi, makan siang, dan sore). Pesanan yang Anda buat di web atau kasir pada perangkat ini langsung ikut terhitung.", "The sales history here is sample data generated with real cafe patterns (busy mornings, lunch and late afternoon). Orders you place on the web or the POS on this device are counted straight away.")}</p>
+      <p className="dash-foot">{t("Riwayat penjualan di dashboard ini adalah data contoh yang dibangkitkan dengan pola kafe sungguhan (ramai pagi, makan siang, dan sore). Pesanan yang dibuat di web, HP tamu, atau kasir pada sesi demo ini langsung ikut terhitung.", "The sales history here is sample data generated with real cafe patterns (busy mornings, lunch and late afternoon). Orders placed on the web, a guest's phone or the POS in this demo session are counted straight away.")}</p>
       {sheet && <TableCodes onClose={() => setSheet(false)} />}
+      {managing && <SoldOutModal onClose={() => setManaging(false)} />}
     </div>
   );
 }

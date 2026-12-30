@@ -1,0 +1,289 @@
+/* Denah kafe: dipakai halaman reservasi dan tab Meja di kasir. */
+
+.plan {
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+
+.plan-room {
+  fill: #faf6ef;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.plan-terrace {
+  fill: #f1efe4;
+  stroke: var(--ink-3);
+  stroke-width: 2;
+  stroke-dasharray: 9 7;
+}
+
+.plan-window {
+  stroke: #9fc0cf;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.plan-bar {
+  fill: var(--espresso);
+}
+
+.plan-door {
+  stroke: var(--paper);
+  stroke-width: 7;
+}
+
+.plan-label {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 14.5px;
+  letter-spacing: 0.14em;
+  fill: var(--ink-3);
+  pointer-events: none;
+}
+
+.plan-label[data-bar="true"] {
+  fill: #cbbfb1;
+}
+
+.plan-hit {
+  fill: transparent;
+}
+
+.plan-table {
+  cursor: pointer;
+  outline: none;
+}
+
+.plan-top {
+  fill: var(--card);
+  stroke: var(--ink);
+  stroke-width: 2;
+  transition: fill 0.2s, stroke 0.2s;
+}
+
+.plan-chair {
+  fill: var(--paper-2);
+  stroke: var(--ink-3);
+  stroke-width: 1.5;
+  transition: fill 0.2s, stroke 0.2s;
+}
+
+.plan-id {
+  font-family: var(--font-sans), sans-serif;
+  font-size: 21px;
+  font-weight: 650;
+  fill: var(--ink);
+  pointer-events: none;
+}
+
+.plan-seats {
+  font-size: 14px;
+  fill: var(--ink-3);
+  pointer-events: none;
+}
+
+.plan-table[data-state="free"]:hover .plan-top,
+.plan-table:focus-visible .plan-top {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
+.plan-table:focus-visible .plan-top {
+  stroke-width: 4;
+}
+
+.plan-table[data-state="picked"] .plan-top {
+  fill: var(--accent);
+  stroke: var(--accent-deep);
+}
+
+.plan-table[data-state="picked"] .plan-chair {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+
+.plan-table[data-state="picked"] .plan-id,
+.plan-table[data-state="picked"] .plan-seats {
+  fill: #fff;
+}
+
+.plan-table[data-state="small"] {
+  opacity: 0.42;
+}
+
+.plan-table[data-state="taken"] .plan-top {
+  fill: url(#plan-hatch);
+  stroke: var(--line-2);
+}
+
+.plan-table[data-state="taken"] .plan-chair {
+  stroke: var(--line-2);
+}
+
+.plan-table[data-state="taken"] .plan-id,
+.plan-table[data-state="taken"] .plan-seats {
+  fill: var(--ink-3);
+}
+
+.plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.plan-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plan-legend li::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  background: var(--card);
+}
+
+.plan-legend li[data-state="picked"]::before {
+  background: var(--accent);
+  border-color: var(--accent-deep);
+}
+
+.plan-legend li[data-state="small"]::before {
+  opacity: 0.42;
+}
+
+.plan-legend li[data-state="taken"]::before {
+  border-color: var(--line-2);
+  background: repeating-linear-gradient(45deg, #d6ccbd 0 2px, #ece6dc 2px 6px);
+}
+
+@media (max-width: 560px) {
+  .plan-id {
+    font-size: 25px;
+  }
+  .plan-seats {
+    font-size: 17px;
+  }
+  .plan-label {
+    font-size: 17px;
+  }
+}
+
+/* Denah langsung di kasir: warnanya mengikuti keadaan meja, dan tulisannya selalu ikut menjelaskan. */
+
+.plan-table[data-state="live-free"]:hover .plan-top {
+  fill: var(--accent-soft);
+}
+
+.plan-table[data-state="live-browsing"] .plan-top {
+  fill: #dcebf3;
+  stroke: #1f78b4;
+}
+
+.plan-table[data-state="live-waiting"] .plan-top {
+  fill: #f6dfa2;
+  stroke: #a87708;
+}
+
+.plan-table[data-state="live-cooking"] .plan-top {
+  fill: var(--accent);
+  stroke: var(--accent-deep);
+}
+
+.plan-table[data-state="live-ready"] .plan-top {
+  fill: #2f9460;
+  stroke: #1f6b45;
+}
+
+.plan-table[data-state="live-eating"] .plan-top {
+  fill: #d8ecdf;
+  stroke: #2f9460;
+}
+
+.plan-table[data-state="live-unpaid"] .plan-top {
+  fill: #f9e1de;
+  stroke: var(--red);
+}
+
+.plan-table[data-state="live-call"] .plan-top {
+  fill: var(--red);
+  stroke: #7d1a15;
+  animation: plan-call 1.2s ease-in-out infinite;
+}
+
+@keyframes plan-call {
+  50% {
+    fill: #d8574e;
+  }
+}
+
+.plan-table:is([data-state="live-cooking"], [data-state="live-ready"], [data-state="live-call"]) :is(.plan-id, .plan-seats) {
+  fill: #fff;
+}
+
+.plan-table:is([data-state="live-browsing"], [data-state="live-waiting"], [data-state="live-eating"], [data-state="live-unpaid"]) .plan-seats {
+  fill: var(--ink-2);
+}
+
+.plan-ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-dasharray: 6 5;
+  pointer-events: none;
+}
+
+.plan-phone {
+  fill: #2f9460;
+  stroke: var(--card);
+  stroke-width: 3;
+  pointer-events: none;
+}
+
+.tables-legend li[data-state="live-browsing"]::before {
+  background: #dcebf3;
+  border-color: #1f78b4;
+}
+
+.tables-legend li[data-state="live-waiting"]::before {
+  background: #f6dfa2;
+  border-color: #a87708;
+}
+
+.tables-legend li[data-state="live-cooking"]::before {
+  background: var(--accent);
+  border-color: var(--accent-deep);
+}
+
+.tables-legend li[data-state="live-ready"]::before {
+  background: #2f9460;
+  border-color: #1f6b45;
+}
+
+.tables-legend li[data-state="live-eating"]::before {
+  background: #d8ecdf;
+  border-color: #2f9460;
+}
+
+.tables-legend li[data-state="live-unpaid"]::before {
+  background: #f9e1de;
+  border-color: var(--red);
+}
+
+.tables-legend li[data-state="live-call"]::before {
+  background: var(--red);
+  border-color: #7d1a15;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-table[data-state="live-call"] .plan-top {
+    animation: none;
+  }
+}

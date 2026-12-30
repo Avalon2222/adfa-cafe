@@ -1,0 +1,528 @@
+/* Bagian yang dipakai semua layar staf dan panggung demo: kabar, bunyi, sesi, dan perangkat. */
+
+.link-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #c98a12;
+}
+
+.link-dot[data-link="live"] {
+  background: #2f9460;
+  box-shadow: 0 0 0 0 rgba(47, 148, 96, 0.5);
+  animation: link-beat 2.4s ease-out infinite;
+}
+
+.link-dot[data-link="local"] {
+  background: #7d7268;
+}
+
+@keyframes link-beat {
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px rgba(47, 148, 96, 0);
+  }
+}
+
+/* ---------- Kotak kecil ---------- */
+
+.pop,
+.bell {
+  position: relative;
+}
+
+.pop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  font-size: 13.5px;
+  transition: background 0.2s;
+}
+
+.pop-btn:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pop-btn b {
+  font-weight: 560;
+  letter-spacing: 0.06em;
+}
+
+.pop-btn small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  opacity: 0.72;
+}
+
+.pop-box,
+.bell-box {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(70dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  animation: pop-in 0.2s var(--ease);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.pop-title {
+  display: grid;
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 1.35;
+}
+
+.pop-title small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+/* ---------- Sesi ---------- */
+
+.devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.devices li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink-2);
+}
+
+.devices li[data-phone="true"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.devices-none {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.sesi-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+
+.sesi-open p {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.sesi-open b {
+  font-weight: 620;
+}
+
+.sesi-open small {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.screenqr {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.screenqr .qr {
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.screenqr-blank {
+  display: block;
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+
+.screenqr .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.joinform {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.joinform .input {
+  height: 40px;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.joinform .input::placeholder {
+  letter-spacing: 0;
+  text-transform: none;
+  font-family: var(--font-sans), sans-serif;
+}
+
+/* ---------- Bunyi dan lonceng ---------- */
+
+.soundbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 560;
+  color: inherit;
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+
+.soundbtn:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.soundbtn[data-asleep="true"] {
+  background: var(--amber-soft);
+  color: var(--amber);
+  animation: sound-ask 2.4s ease-in-out infinite;
+}
+
+.soundbtn[data-on="false"] {
+  opacity: 0.62;
+}
+
+@keyframes sound-ask {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--amber) 16%, transparent);
+  }
+}
+
+.bell .staffbar-reset {
+  position: relative;
+}
+
+.bell .staffbar-reset b {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.bell-box {
+  width: min(370px, calc(100vw - 24px));
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.bell-box header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.bell-box header b {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 640;
+}
+
+.bell-box label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.bell-box input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+/* ---------- Daftar aktivitas ---------- */
+
+.feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.feed li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.feed li:last-child {
+  border-bottom: 0;
+}
+
+.feed li[data-fresh="true"] {
+  animation: feed-in 0.5s var(--ease);
+}
+
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+.feed-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--paper-2);
+  color: var(--ink-2);
+}
+
+.feed li[data-tone="good"] .feed-icon {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.feed li[data-tone="info"] .feed-icon {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.feed li[data-tone="warn"] .feed-icon {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.feed p {
+  display: grid;
+  min-width: 0;
+  line-height: 1.32;
+}
+
+.feed b {
+  font-size: 14px;
+  font-weight: 580;
+}
+
+.feed small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.feed time {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.feed-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+/* ---------- Kartu pemberitahuan ---------- */
+
+.alerts {
+  position: fixed;
+  z-index: 90;
+  top: calc(var(--bar-h, 58px) + 12px);
+  right: 14px;
+  display: grid;
+  gap: 8px;
+  width: min(344px, calc(100vw - 28px));
+  pointer-events: none;
+}
+
+.alert {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 8px 11px 12px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: var(--shadow-lg);
+  animation: alert-in 0.42s var(--ease);
+}
+
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.97);
+  }
+}
+
+.alert-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.alert[data-tone="good"] .alert-icon {
+  background: #2f9460;
+}
+
+.alert[data-tone="warn"] .alert-icon {
+  background: #d9a021;
+  color: #1b1613;
+}
+
+.alert[data-tone="info"] .alert-icon {
+  background: var(--accent);
+}
+
+.alert p {
+  display: grid;
+  min-width: 0;
+  line-height: 1.32;
+}
+
+.alert b {
+  font-size: 15px;
+  font-weight: 620;
+}
+
+.alert small {
+  font-size: 13px;
+  opacity: 0.76;
+}
+
+.alert button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  opacity: 0.64;
+}
+
+.alert button:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@media (max-width: 560px) {
+  .alerts {
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+
+  .alert {
+    padding: 9px 6px 9px 10px;
+    border-radius: 14px;
+  }
+
+  .alert:nth-child(n + 3) {
+    display: none;
+  }
+
+  .soundbtn {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .soundbtn span {
+    display: none;
+  }
+
+  /* Kotaknya menempel ke tepi layar, bukan ke tombolnya, supaya tidak keluar dari layar sempit. */
+  .staffbar .pop,
+  .staffbar .bell {
+    position: static;
+  }
+
+  .staffbar .pop-box,
+  .staffbar .bell-box {
+    left: 12px;
+    right: 12px;
+    top: 52px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert,
+  .feed li,
+  .pop-box,
+  .bell-box,
+  .link-dot,
+  .soundbtn {
+    animation: none !important;
+  }
+}
