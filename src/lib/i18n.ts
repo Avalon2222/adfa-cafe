@@ -26,10 +26,14 @@ export function localize(lang: Lang, path: string): string {
   return `/en${path}`;
 }
 
+/** Alamat tanpa awalan bahasa. Halaman statis dibangun di /id/..., jadi awalan itu juga dibuang supaya sama dengan di peramban. */
+export function barePath(pathname: string | null): string {
+  return (pathname || "/").replace(/^\/(en|id)(?=\/|$)/, "") || "/";
+}
+
 /** Alamat yang sama dalam bahasa lain, untuk tombol ID | EN. */
 export function switchLang(pathname: string, to: Lang): string {
-  const bare = pathname === "/en" ? "/" : pathname.startsWith("/en/") ? pathname.slice(3) : pathname;
-  return localize(to, bare);
+  return localize(to, barePath(pathname));
 }
 
 const rupiahFormat = new Intl.NumberFormat("id-ID");

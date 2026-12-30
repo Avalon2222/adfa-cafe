@@ -1,7 +1,7 @@
 import type { Lang } from "../i18n.ts";
 
 /** Tempat yang bisa dibuka Bara. */
-export const PLACES = ["menu", "reservasi", "member", "pesanan", "kunjungi", "biji", "ruang"] as const;
+export const PLACES = ["menu", "reservasi", "member", "pesanan", "kunjungi", "biji", "ruang", "demo"] as const;
 export type Place = (typeof PLACES)[number];
 
 export type ChatAction =
@@ -30,7 +30,7 @@ export type ChatContext = {
   soldOut: string[];
   cartCount: number;
   member: { stamps: number; rewards: number } | null;
-  orders: { no: number; status: "new" | "making" | "ready"; secondsLeft: number; where: string }[];
+  orders: { no: number; status: "unpaid" | "new" | "making" | "ready"; secondsLeft: number; where: string }[];
 };
 
 export type ChatApiReply = { mode: "ai"; reply: ChatReply; model: string } | { mode: "unavailable"; reason: "no_key" | "busy" | "rate_limit" };

@@ -1,21 +1,21 @@
 import { INGREDIENTS, MENU, itemById } from "../content/menu.ts";
 import type { CategoryId } from "../content/menu.ts";
 import type { Line } from "./pricing.ts";
-import { dayOrders, dayOrdersUntil } from "./seed.ts";
-import { ordersOn } from "./store.ts";
-import type { State } from "./store.ts";
+import { dayOrders, dayOrdersUntil, hashText, random } from "./seed.ts";
+import { awaiting } from "./room.ts";
+import type { Order, Rating } from "./room.ts";
 import { addDays, wib } from "./time.ts";
 
-/** Satu transaksi untuk laporan, dari riwayat contoh maupun pesanan sungguhan di perangkat ini. */
+/** Satu transaksi untuk laporan, dari riwayat contoh maupun pesanan yang dibuat di sesi demo ini. */
 export type Sale = { id: string; at: number; channel: "web" | "kasir"; mode: "dinein" | "pickup" | "takeaway"; pay: "qris" | "tunai" | "debit" | "nanti"; total: number; lines: Line[]; member: boolean; live: boolean };
 
-/** Penjualan satu tanggal sampai `now`: riwayat contoh ditambah pesanan yang dibuat di perangkat ini. */
-export function salesOn(state: State, key: string, now: number): Sale[] {
+/** Penjualan satu tanggal sampai `now`: riwayat contoh ditambah pesanan di sesi ini. QR yang belum dibayar tidak dihitung. */
+export function salesOn(state: { orders: Order[] }, key: string, now: number): Sale[] {
   const today = wib(now).key;
   if (key > today) return [];
   const seeded = (key === today ? dayOrdersUntil(key, now) : dayOrders(key)).map((order) => ({ ...order, live: false }));
-  const live = ordersOn(state, key)
-    .filter((order) => order.status !== "void")
+  const live = state.orders
+    .filter((order) => order.day === key && order.status !== "void" && !awaiting(order))
     .map((order) => ({ id: order.id, at: order.at, channel: order.channel, mode: order.mode, pay: order.pay, total: order.total, lines: order.lines, member: order.member, live: true }));
   return [...seeded, ...live].sort((a, b) => a.at - b.at);
 }
@@ -136,4 +136,54 @@ export function toCsv(sales: Sale[]): string {
     rows.push([stamp, sale.channel, sale.mode, sale.pay, String(sale.total), sale.member ? "ya" : "tidak", content]);
   }
   return rows.map((row) => row.map((cell) => (/[",;\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)).join(",")).join("\n");
+}
+
+/** Tarif MDR QRIS untuk usaha kecil sampai besar sejak 1 Oktober 2026: 0% sampai Rp 100.000, di atas itu 0,7%. */
+export const MDR = { free: 100_000, rate: 0.007 };
+
+export type QrisReport = { count: number; amount: number; fee: number; net: number };
+
+/** Perkiraan potongan QRIS dan uang bersih yang masuk ke rekening kafe. */
+export function qrisReport(sales: Sale[]): QrisReport {
+  let count = 0;
+  let amount = 0;
+  let fee = 0;
+  for (const sale of sales) {
+    if (sale.pay !== "qris") continue;
+    count += 1;
+    amount += sale.total;
+    if (sale.total > MDR.free) fee += Math.round(sale.total * MDR.rate);
+  }
+  return { count, amount, fee, net: amount - fee };
+}
+
+export type RatingReport = { count: number; average: number; stars: [number, number, number, number, number]; words: [string, number][] };
+
+/** Penilaian contoh untuk riwayat pesanan web: tetap sama setiap dibuka, dan sesekali ada yang kurang puas. */
+function sampleRating(sale: Sale): Rating | undefined {
+  if (sale.channel !== "web") return undefined;
+  const next = random(hashText(`nilai:${sale.id}`));
+  if (next() > 0.55) return undefined;
+  const roll = next();
+  const stars = roll < 0.7 ? 5 : roll < 0.9 ? 4 : roll < 0.97 ? 3 : 2;
+  const words = stars > 3 ? ["enak", "cepat", "ramah", "bersih"] : ["lama", "kurang-pas"];
+  return { stars, words: [words[Math.floor(next() * words.length)]!], at: sale.at };
+}
+
+/** Penilaian pada rentang yang sama dengan `sales`. */
+export function ratingReport(orders: Order[], sales: Sale[]): RatingReport {
+  const own = new Map(orders.map((order) => [order.id, order.rating]));
+  const stars: RatingReport["stars"] = [0, 0, 0, 0, 0];
+  const words = new Map<string, number>();
+  let sum = 0;
+  let count = 0;
+  for (const sale of sales) {
+    const rating = sale.live ? own.get(sale.id) : sampleRating(sale);
+    if (!rating) continue;
+    count += 1;
+    sum += rating.stars;
+    stars[rating.stars - 1]! += 1;
+    for (const word of rating.words) words.set(word, (words.get(word) || 0) + 1);
+  }
+  return { count, average: count ? sum / count : 0, stars, words: [...words.entries()].sort((a, b) => b[1] - a[1]) };
 }

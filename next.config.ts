@@ -2,16 +2,22 @@ import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV !== "production";
 
+// Server langsung (folder live/) untuk pesanan yang tampil bersamaan di semua perangkat.
+const live = (process.env.NEXT_PUBLIC_LIVE_URL || "https://cafe-live.adfastones.com").replace(/\/$/, "");
+const liveHosts = `${live} ${live.replace(/^http/, "ws")}`;
+
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self'${dev ? " ws:" : ""}`,
+  `connect-src 'self' ${liveHosts}${dev ? " ws:" : ""}`,
+  "frame-src 'self'",
   "base-uri 'self'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  // Halaman /demo menampilkan menu di dalam bingkai HP, jadi situs ini boleh membingkai dirinya sendiri.
+  "frame-ancestors 'self'",
   "object-src 'none'",
 ].join("; ");
 
@@ -29,7 +35,7 @@ const config: NextConfig = {
         headers: [
           { key: "Content-Security-Policy", value: csp },
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), interest-cohort=()" },
         ],

@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { expandLink } from "./lib/session";
 
 /**
  * Bahasa Indonesia ada di alamat polos (/menu), bahasa Inggris di bawah /en (/en/menu).
  * Halaman disimpan di app/[lang], jadi alamat polos ditulis ulang ke /id/... dan alamat
  * /id/... yang diketik langsung dialihkan ke alamat polos supaya tiap halaman punya satu alamat.
  * Tautan dari luar boleh membawa ?lang=en atau ?lang=id.
+ *
+ * Kode QR memakai tautan pendek supaya polanya renggang dan mudah dipindai: /m/K7M2QX/T3 untuk
+ * meja, /b/... untuk pembayaran, dan /s/... untuk membuka layar staf di perangkat lain.
  */
 export function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
@@ -20,6 +24,9 @@ export function proxy(request: NextRequest) {
     url.pathname = wanted === "en" ? `/en${bare === "/" ? "" : bare}` : bare;
     return NextResponse.redirect(url, 307);
   }
+
+  const target = expandLink(bare);
+  if (target) return NextResponse.redirect(new URL(`${english ? "/en" : ""}${target}`, request.url), { status: 307, headers: { "Cache-Control": "no-store" } });
 
   if (english) return NextResponse.next();
 

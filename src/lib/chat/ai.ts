@@ -68,6 +68,7 @@ const PLACE_LABEL: Record<Place, [string, string]> = {
   kunjungi: ["Alamat dan jam buka", "Address and hours"],
   biji: ["Biji dan kalkulator seduh", "Beans and brew calculator"],
   ruang: ["Lihat ruangnya", "See the space"],
+  demo: ["Buka panggung demo", "Open the demo stage"],
 };
 
 /** Mengubah keluaran model menjadi jawaban yang aman dipakai browser. */
@@ -106,8 +107,8 @@ export function readContext(body: Record<string, unknown>, now: number): ChatCon
   const orders = (Array.isArray(raw.orders) ? raw.orders : [])
     .slice(0, 3)
     .map((entry) => entry as Record<string, unknown>)
-    .filter((entry) => entry && ["new", "making", "ready"].includes(String(entry.status)))
-    .map((entry) => ({ no: int(entry.no, 99999), status: String(entry.status) as "new" | "making" | "ready", secondsLeft: int(entry.secondsLeft, 600), where: String(entry.where || "").replace(/[^\w .:-]/g, "").slice(0, 24) }));
+    .filter((entry) => entry && ["unpaid", "new", "making", "ready"].includes(String(entry.status)))
+    .map((entry) => ({ no: int(entry.no, 99999), status: String(entry.status) as ChatContext["orders"][number]["status"], secondsLeft: int(entry.secondsLeft, 600), where: String(entry.where || "").replace(/[^\w .:-]/g, "").slice(0, 24) }));
   return {
     lang: raw.lang === "en" ? "en" : "id",
     now,

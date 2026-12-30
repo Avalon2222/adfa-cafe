@@ -56,7 +56,8 @@ export function greeting(ctx: ChatContext): ChatReply {
   };
 }
 
-function statusWords(status: "new" | "making" | "ready", lang: Lang): string {
+function statusWords(status: ChatContext["orders"][number]["status"], lang: Lang): string {
+  if (status === "unpaid") return lang === "en" ? "waiting for its payment" : "tinggal menunggu pembayaran";
   if (lang === "en") return status === "new" ? "received and waiting for the bar" : status === "making" ? "being made" : "ready";
   return status === "new" ? "sudah diterima dan menunggu giliran" : status === "making" ? "sedang dibuat" : "sudah siap";
 }
@@ -298,10 +299,18 @@ export function answer(raw: string, context: ChatContext): ChatReply | null {
     };
   }
 
+  // Panggilan dari meja
+  if (has(/\b(panggil|panggilkan|call)\b.*\b(pelayan|waiter|waitress|staf|staff|mas|mbak|orang)\b|\b(pelayan|waiter)\b|\b(minta|ask for|bring)\b.*\b(air putih|water|sendok|garpu|cutlery|tisu|bon|bill)\b/)) {
+    return {
+      text: say("Pasang nomor meja kamu di halaman menu, lalu ketuk Panggil pelayan, Minta air putih, Alat makan, atau Minta bon. Kasir langsung mendengar bunyinya dan melihat nomor mejamu.", "Set your table on the menu page, then tap Call a waiter, Ask for water, Cutlery or Ask for the bill. The cashier hears it at once and sees your table number."),
+      buttons: [{ label: say("Buka menu", "Open the menu"), action: { type: "go", to: "menu" } }],
+    };
+  }
+
   // Cara bayar
   if (has(/\b(bayar|pembayaran|payment|pay|qris|cash|tunai|debit|kredit|credit|gopay|ovo|dana|transfer|pajak|tax|service charge|pb1)\b/)) {
     return {
-      text: say("Di kasir kami menerima tunai, QRIS, dan kartu debit. Pesanan lewat web bisa dibayar dengan QRIS atau di kasir. Semua harga sudah termasuk PB1 10 persen, tanpa biaya layanan. Karena ini situs konsep, pembayaran di web hanya simulasi.", "At the counter we take cash, QRIS and debit cards. Web orders can be paid by QRIS or at the counter. All prices include the 10 percent tax, with no service charge. As this is a concept site, payment on the web is simulated."),
+      text: say("Di kasir kami menerima tunai, QRIS, dan kartu debit. Pesanan lewat web bisa langsung dibayar pakai QR dari meja, bisa patungan sampai 8 orang, atau dibayar di kasir. Semua harga sudah termasuk PB1 10 persen, tanpa biaya layanan. Karena ini situs konsep, pembayaran QR-nya simulasi dan tidak ada uang yang berpindah.", "At the counter we take cash, QRIS and debit cards. Web orders can be paid right at the table with a QR code, split between up to 8 people, or at the counter. All prices include the 10 percent tax, with no service charge. As this is a concept site, the QR payment is simulated and no money moves."),
     };
   }
 
@@ -400,7 +409,8 @@ export function answer(raw: string, context: ChatContext): ChatReply | null {
   // Tentang situs ini
   if (has(/\b(demo|asli|beneran|real|fiktif|fake|adfa stones|adfastones|website ini|situs ini|this site|this website)\b|siapa (yang )?(buat|bikin|membuat|untuk)|who (made|built)/)) {
     return {
-      text: say(`ADFA Cafe adalah proyek konsep buatan ${site.maker.name}. Kafenya fiktif, tetapi sistemnya bekerja sungguhan: pesanan, kasir, layar dapur, dan dashboard saling terhubung di perangkat ini.`, `ADFA Cafe is a concept project by ${site.maker.name}. The cafe is fictional, but the system is real: orders, the POS, the kitchen screen and the dashboard are all connected on this device.`),
+      text: say(`ADFA Cafe adalah proyek konsep buatan ${site.maker.name}. Kafenya fiktif, tetapi sistemnya bekerja sungguhan: pesanan dari HP, pembayaran QR, kasir, layar dapur, dan dashboard saling terhubung langsung di semua perangkat.`, `ADFA Cafe is a concept project by ${site.maker.name}. The cafe is fictional, but the system is real: phone orders, QR payments, the POS, the kitchen screen and the dashboard are connected live across devices.`),
+      buttons: [{ label: say("Buka panggung demo", "Open the demo stage"), action: { type: "go", to: "demo" } }],
     };
   }
 

@@ -7,12 +7,30 @@ import { site } from "../src/content/site.ts";
 import { cashSuggestions, defaultOpts, describeOpts, makeLine, totals, unitPrice } from "../src/lib/pricing.ts";
 import { qrMatrix, qrPath } from "../src/lib/qr.ts";
 import { dayOrders, dayOrdersUntil, seedReservations } from "../src/lib/seed.ts";
-import { lastDays, salesOn, stockToday, summarize, toCsv, topItems } from "../src/lib/stats.ts";
-import { addReservation, addToCart, busyTables, cancelReservation, checkout, createOrder, emptyState, joinMember, leaveMember, makingSeconds, payOrder, replaceCartLine, revive, setAutoKitchen, setCartQty, setMeta, setSimulate, setStatus, simulateOrder, tableFree, tick, toggleSoldOut, updateMember, usedPromo, voidOrder } from "../src/lib/store.ts";
+import { lastDays, MDR, qrisReport, ratingReport, salesOn, stockToday, summarize, toCsv, topItems } from "../src/lib/stats.ts";
+import { addReservation, addToCart, busyTables, cancelReservation, emptyState, joinMember, leaveMember, myOrders, personalOf, replaceCartLine, revive, runningOrders, setCartQty, setMeta, settleOwn, tableFree, updateMember, usedPromo, waitMinutes } from "../src/lib/store.ts";
+import type { State } from "../src/lib/store.ts";
+import { act, emptyRoom, merge, snapshot, voidOrder } from "../src/lib/room.ts";
+import type { Action, Room } from "../src/lib/room.ts";
+import { expandLink, joinSession, newDevice, payLink, pickupLink, reviveSession, screenLink, tableLink, VISIT_MS } from "../src/lib/session.ts";
+import { alertFor, describeFeed, terbilang } from "../src/lib/news.ts";
 import { addDays, atWib, clock, hoursFor, openState, pickupSlots, wib } from "../src/lib/time.ts";
 import { localize, ribuan, ringkas, rupiah, switchLang } from "../src/lib/i18n.ts";
 
 const NOW = atWib("2026-12-28", 10, 30); // Senin pagi
+const HP = "hp-pembeli-1";
+const quiet = (): Room => ({ ...emptyRoom(NOW), simulate: false });
+
+/** Menjalankan aksi dari HP pembeli di sesi, lalu memasang hasilnya ke data HP itu seperti kiriman server. */
+function through(state: State, room: Room, actions: Action[], now = NOW, staff = false): { state: State; room: Room } {
+  for (const action of actions) {
+    const out = act(room, action, { staff, device: staff ? "laptop-kasir" : HP }, now);
+    assert.equal(out.ok, true, `${action.k}: ${out.error}`);
+    room = out.room;
+  }
+  return { room, state: settleOwn(merge(state, snapshot(room, { staff: false, device: HP, watch: "" }), true), HP, now) };
+}
+const buy = (id: string, itemId: string, qty: number, extra: Partial<Extract<Action, { k: "order" }>> = {}): Action => ({ k: "order", id, lines: [{ itemId, qty }], mode: "dinein", table: "T1", pay: "qris", payment: id.replace(/[^2-9A-Z]/g, "").padEnd(6, "X"), ...extra });
 
 test("menu: tiap item lengkap dua bahasa, punya foto, kelompok pilihan, dan resep yang dikenal", () => {
   assert.ok(MENU.length >= 30);
@@ -122,78 +140,65 @@ test("riwayat contoh: sama tiap kali, urut waktu, di dalam jam buka, dan masuk a
   assert.ok(until.every((order) => order.at <= atWib("2026-12-21", 12, 0)));
 });
 
-test("pesanan: keranjang, checkout, nomor antrean, dan alur dapur otomatis", () => {
-  let state = { ...emptyState(), ready: true };
+test("keranjang: jumlah digabung, dikurangi sampai hilang, dan menu habis keluar sendiri", () => {
+  let state: State = { ...emptyState(), ready: true };
   state = addToCart(state, "kopi-susu-aren", 1);
   state = addToCart(state, "kopi-susu-aren", 1);
   state = addToCart(state, "nasi-goreng", 1, { pedas: ["pedas"] }, "tanpa kerupuk");
-  assert.equal(state.cart.length, 2);
-  assert.equal(state.cart[0]!.qty, 2);
-  state = setCartQty(state, state.cart[1]!.key, 0);
-  assert.equal(state.cart.length, 1);
-  state = setMeta(state, { mode: "dinein", table: "T3", name: "Avalon" });
-  const placed = checkout(state, "qris", NOW);
-  assert.ok(placed.order);
-  state = placed.state;
-  const order = placed.order!;
-  assert.equal(state.cart.length, 0);
-  assert.equal(order.total, 64000);
-  assert.equal(order.no, dayOrdersUntil("2026-12-28", NOW).length + 1);
-  assert.equal(order.table, "T3");
-  assert.equal(order.paid, true);
-
-  state = tick(state, NOW + 5000);
-  assert.equal(state.orders[0]!.status, "new");
-  state = tick(state, NOW + 10_000);
-  assert.equal(state.orders[0]!.status, "making");
-  state = tick(state, NOW + 10_000 + makingSeconds(order) * 1000);
-  assert.equal(state.orders[0]!.status, "ready");
-  state = tick(state, NOW + 10_000 + makingSeconds(order) * 1000 + 71_000);
-  assert.equal(state.orders[0]!.status, "done");
-  assert.equal(tick(state, NOW + 999_000), state, "tanpa perubahan, objeknya sama");
+  assert.deepEqual([state.cart.length, state.cart[0]!.qty], [2, 2]);
+  assert.equal(setCartQty(state, state.cart[1]!.key, 0).cart.length, 1);
+  assert.equal(addToCart({ ...emptyState(), soldOut: ["croissant"] }, "croissant", 1).cart.length, 0);
 });
 
-test("pesanan: tombol manusia menghentikan dapur otomatis, bayar di kasir menunggu pembayaran", () => {
-  let state = { ...emptyState(), ready: true };
-  const made = createOrder(state, { channel: "web", lines: [makeLine("latte", 1)!], mode: "pickup", pickupAt: "11:00", pay: "nanti" }, NOW);
-  state = made.state;
-  const id = made.order!.id;
-  assert.equal(made.order!.paid, false);
-  state = setStatus(state, id, "making", NOW + 1000);
-  state = tick(state, NOW + 600_000);
-  assert.equal(state.orders[0]!.status, "making", "tidak maju sendiri setelah disentuh");
-  state = setStatus(state, id, "ready", NOW + 2000);
-  state = payOrder(state, id, "tunai", 50000, NOW + 3000);
-  assert.equal(state.orders[0]!.paid, true);
-  assert.equal(state.orders[0]!.cash, 50000);
-  assert.equal(createOrder(state, { channel: "kasir", lines: [], mode: "takeaway", pay: "tunai" }, NOW).order, null);
+test("member: stempel baru masuk setelah lunas, 9 stempel jadi satu hadiah, hadiah bisa dipakai", () => {
+  const start = joinMember({ ...emptyState(), ready: true }, { name: "Avalon", phone: "0812-0000-0000" }, NOW);
+  assert.match(start.member!.id, /^ADFA-[0-9A-Z]{4}$/);
+  assert.equal(start.member!.stamps, 1);
+  let at = through(start, quiet(), [buy("beli-AA", "latte", 8, { member: true })]);
+  assert.equal(at.state.member!.stamps, 1, "QR belum dibayar, stempel belum masuk");
+  at = through(at.state, at.room, [{ k: "pay", payment: "AAXXXX" }], NOW + 1000);
+  assert.deepEqual([at.state.member!.stamps, at.state.member!.rewards], [0, 1]);
+  // Kiriman yang sama datang lagi: stempel tidak dihitung dua kali.
+  assert.equal(settleOwn(at.state, HP, NOW + 2000), at.state);
+  at = through(at.state, at.room, [buy("beli-BB", "mocha", 1, { member: true, redeem: true }), buy("beli-CC", "latte", 1, { member: true, pay: "nanti" })], NOW + 3000);
+  assert.equal(at.room.orders.find((order) => order.id === "beli-BB")!.total, 0);
+  assert.deepEqual([at.state.member!.rewards, at.state.member!.stamps], [0, 0]);
+  at = through(at.state, at.room, [{ k: "cash", order: "beli-CC", pay: "tunai", cash: 50000 }], NOW + 4000, true);
+  assert.equal(at.state.member!.stamps, 1, "bayar di kasir juga menambah stempel");
 });
 
-test("simulasi: pesanan masuk hanya saat halaman staf terbuka, dan berhenti kalau antrean penuh", () => {
-  let state = { ...emptyState(), ready: true, autoKitchen: false };
-  assert.equal(tick(state, NOW).orders.length, 0);
-  state = tick(state, NOW, true);
-  assert.equal(state.orders.length, 1);
-  assert.equal(state.orders[0]!.sim, true);
-  assert.equal(tick(state, NOW + 5000, true).orders.length, 1);
-  for (let i = 1; i <= 12; i++) state = tick(state, NOW + i * 40_000, true);
-  assert.equal(state.orders.filter((order) => order.status === "new").length, 6);
+test("pembatalan: stempel ditarik dan minuman gratis dikembalikan, sekali saja", () => {
+  const start = joinMember({ ...emptyState(), ready: true }, { name: "Rani", phone: "0812-0000-0000", birthMonth: 5 }, NOW);
+  const before = start.member!;
+  const paid = through(start, quiet(), [buy("beli-AA", "kopi-susu-aren", 2, { member: true }), { k: "pay", payment: "AAXXXX" }]);
+  assert.equal(paid.state.member!.lifetime, before.lifetime + 2);
+  const back = through(paid.state, voidOrder(paid.room, "beli-AA", NOW + 1000), [], NOW + 1000);
+  assert.deepEqual([back.state.member!.stamps, back.state.member!.rewards, back.state.member!.lifetime], [before.stamps, before.rewards, before.lifetime]);
+  assert.equal(settleOwn(back.state, HP, NOW + 2000), back.state);
 });
 
-test("member: stempel bertambah per minuman, 9 stempel jadi satu hadiah, hadiah bisa dipakai", () => {
-  let state = joinMember({ ...emptyState(), ready: true }, { name: "Avalon", phone: "0812-0000-0000" }, NOW);
-  assert.match(state.member!.id, /^ADFA-[0-9A-Z]{4}$/);
-  assert.equal(state.member!.stamps, 1);
-  state = createOrder(state, { channel: "web", lines: [makeLine("latte", 8)!, makeLine("croissant", 2)!], mode: "dinein", pay: "qris", member: true }, NOW).state;
-  assert.equal(state.member!.stamps, 0);
-  assert.equal(state.member!.rewards, 1);
-  const free = createOrder(state, { channel: "web", lines: [makeLine("mocha", 1)!, makeLine("espresso", 1)!], mode: "dinein", pay: "qris", member: true, redeem: true }, NOW + 1000);
-  assert.equal(free.order!.total, 25000);
-  assert.equal(free.state.member!.rewards, 0);
-  assert.equal(free.state.member!.stamps, 1);
-  const unpaid = createOrder(free.state, { channel: "web", lines: [makeLine("latte", 1)!], mode: "dinein", pay: "nanti", member: true }, NOW + 2000);
-  assert.equal(unpaid.state.member!.stamps, 1, "stempel baru masuk setelah lunas");
-  assert.equal(payOrder(unpaid.state, unpaid.order!.id, "qris", 0, NOW + 3000).member!.stamps, 2);
+test("riwayat: tersimpan di HP walau sesinya berganti, dan yang masih berjalan dikenali", () => {
+  const at = through({ ...emptyState(), ready: true }, quiet(), [buy("beli-AA", "latte", 1)]);
+  assert.equal(at.state.history.length, 1);
+  assert.deepEqual(runningOrders(at.state, HP, true, NOW).map((order) => order.id), ["beli-AA"]);
+  const moved: State = { ...at.state, orders: [] };
+  assert.equal(myOrders(moved, HP).length, 1);
+  assert.equal(runningOrders(moved, HP, false, NOW).length, 1, "belum tersambung, salinannya dipakai");
+  assert.equal(runningOrders(moved, HP, true, NOW).length, 0, "sesinya sudah tidak mengenal pesanan itu");
+  assert.equal(myOrders(at.state, "hp-orang-lain").filter((order) => order.by === "hp-orang-lain").length, 0);
+});
+
+test("promo pesanan pertama hanya sekali, dan kembali berlaku kalau pesanannya batal", () => {
+  const start: State = { ...emptyState(), ready: true };
+  assert.equal(usedPromo(start, "KENALAN", HP), false);
+  const at = through(start, quiet(), [buy("beli-AA", "kopi-susu-aren", 3, { promo: "KENALAN" })]);
+  assert.ok(at.room.orders[0]!.discount > 0);
+  assert.equal(usedPromo(at.state, "kenalan", HP), true);
+  assert.equal(usedPromo(at.state, "RAMEAN", HP), false);
+  const again = through(at.state, at.room, [buy("beli-BB", "kopi-susu-aren", 3, { promo: "KENALAN" })], NOW + 60_000);
+  assert.equal(again.room.orders.find((order) => order.id === "beli-BB")!.discount, 0);
+  const gone = through(at.state, voidOrder(at.room, "beli-AA", NOW + 1000), [], NOW + 1000);
+  assert.equal(usedPromo(gone.state, "KENALAN", HP), false);
 });
 
 test("member: profil bisa diubah, nama kosong ditolak, kartu bisa dihapus", () => {
@@ -207,25 +212,6 @@ test("member: profil bisa diubah, nama kosong ditolak, kartu bisa dihapus", () =
   assert.equal(gone.member, null);
   assert.equal(gone.meta.redeem, false);
   assert.equal(updateMember(gone, { name: "Siapa" }).member, null);
-});
-
-test("dapur: sakelar otomatis ikut mengubah pesanan yang sedang berjalan, pesanan contoh berbeda-beda", () => {
-  let state = { ...emptyState(), ready: true };
-  state = createOrder(state, { channel: "web", lines: [makeLine("latte", 1)!], mode: "dinein", pay: "qris" }, NOW).state;
-  assert.equal(state.orders[0]!.auto, true);
-  state = setAutoKitchen(state, false);
-  assert.equal(state.autoKitchen, false);
-  assert.equal(state.orders[0]!.auto, false);
-  assert.equal(tick(state, NOW + 600_000).orders[0]!.status, "new", "tanpa dapur otomatis pesanan menunggu tombol");
-  state = setAutoKitchen(state, true);
-  assert.equal(state.orders[0]!.auto, true);
-  assert.equal(setSimulate(state, false).simulate, false);
-
-  const first = simulateOrder(state, NOW);
-  const second = simulateOrder(first, NOW);
-  assert.equal(second.orders.length, 3);
-  assert.notDeepEqual(second.orders[0]!.lines.map((line) => line.itemId + line.qty), first.orders[0]!.lines.map((line) => line.itemId + line.qty));
-  assert.ok(second.orders[0]!.no > first.orders[0]!.no);
 });
 
 test("reservasi: meja yang bentrok ditolak, kapasitas dijaga", () => {
@@ -247,35 +233,6 @@ test("reservasi: meja yang bentrok ditolak, kapasitas dijaga", () => {
   const cancelled = cancelReservation(made.state, made.reservation!.id);
   assert.equal(addReservation(cancelled, { name: "Lain", phone: "", date, time: "08:30", pax: 2, tableId: free.id }, NOW).error, undefined, "meja yang dibatalkan kosong lagi");
   assert.ok(SLOTS.includes("20:30") && SLOTS[0] === "08:00");
-});
-
-test("stok dan laporan: ringkasan cocok dengan transaksi, menu habis keluar dari keranjang", () => {
-  let state = { ...emptyState(), ready: true };
-  state = createOrder(state, { channel: "kasir", lines: [makeLine("cappuccino", 2)!], mode: "takeaway", pay: "tunai", cash: 100000 }, NOW).state;
-  const sales = salesOn(state, "2026-12-28", NOW);
-  const summary = summarize(sales);
-  assert.equal(summary.orders, sales.length);
-  assert.equal(summary.revenue, sales.reduce((sum, sale) => sum + sale.total, 0));
-  assert.equal(summary.byChannel.web + summary.byChannel.kasir, summary.revenue);
-  assert.ok(topItems(summary, 5).length === 5);
-  assert.equal(sales.filter((sale) => sale.live).length, 1);
-  assert.equal(salesOn(state, "2026-12-29", NOW).length, 0, "besok belum ada penjualan");
-  const stock = stockToday(sales, NOW, 22 * 60);
-  const beans = stock.find((row) => row.id === "biji-espresso")!;
-  assert.ok(beans.used > 0 && beans.left < 7000 && beans.ratio <= 1);
-  assert.equal(lastDays("2026-12-28", 7)[0], "2026-12-22");
-  assert.ok(toCsv(sales).split("\n").length === sales.length + 1);
-  state = addToCart(state, "croissant", 1);
-  state = toggleSoldOut(state, "croissant");
-  assert.equal(state.cart.length, 0);
-  assert.equal(addToCart(state, "croissant", 1).cart.length, 0);
-});
-
-test("data tersimpan: bentuk rusak diganti keadaan kosong", () => {
-  assert.equal(revive("bukan json").orders.length, 0);
-  assert.equal(revive(JSON.stringify({ v: 2, orders: [] })).ready, true);
-  const state = createOrder({ ...emptyState(), ready: true }, { channel: "web", lines: [makeLine("latte", 1)!], mode: "dinein", pay: "qris" }, NOW).state;
-  assert.equal(revive(JSON.stringify(state)).orders.length, 1);
 });
 
 test("ambil sendiri: malam hari yang ditawarkan jam pertama besok", () => {
@@ -308,56 +265,98 @@ test("keranjang: satu baris bisa diubah pilihannya di tempat", () => {
   assert.equal(replaceCartLine(state, "tidak-ada", 1, {}, ""), state);
 });
 
-test("nomor pesanan tidak kembar walau pesanan lama sudah dibuang dari penyimpanan", () => {
-  let state = emptyState();
-  const numbers = new Set<number>();
-  const mine = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T1", pay: "qris" }, NOW);
-  state = mine.state;
-  numbers.add(mine.order!.no);
-  for (let i = 1; i <= 230; i++) {
-    const made = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T2", pay: "qris", sim: true }, NOW + i * 1000);
-    state = made.state;
-    assert.ok(!numbers.has(made.order!.no), `nomor kembar: ${made.order!.no}`);
-    numbers.add(made.order!.no);
+test("stok dan laporan: ringkasan cocok dengan transaksi, QR yang belum dibayar tidak dihitung", () => {
+  let room = quiet();
+  for (const action of [
+    { k: "till", id: "kasir-1", lines: [{ itemId: "cappuccino", qty: 2 }], mode: "takeaway", pay: "tunai", cash: 100000 },
+    { k: "till", id: "kasir-2", lines: [{ itemId: "latte", qty: 1 }], mode: "takeaway", pay: "qris", payment: "QRQRQR" },
+  ] as Action[])
+    room = act(room, action, { staff: true, device: "laptop-kasir" }, NOW).room;
+  const sales = salesOn(room, "2026-12-28", NOW);
+  const summary = summarize(sales);
+  assert.equal(summary.orders, sales.length);
+  assert.equal(summary.revenue, sales.reduce((sum, sale) => sum + sale.total, 0));
+  assert.equal(summary.byChannel.web + summary.byChannel.kasir, summary.revenue);
+  assert.equal(topItems(summary, 5).length, 5);
+  assert.equal(sales.filter((sale) => sale.live).length, 1);
+  assert.equal(salesOn(room, "2026-12-29", NOW).length, 0, "besok belum ada penjualan");
+  const beans = stockToday(sales, NOW, 22 * 60).find((row) => row.id === "biji-espresso")!;
+  assert.ok(beans.used > 0 && beans.left < 7000 && beans.ratio <= 1);
+  assert.equal(lastDays("2026-12-28", 7)[0], "2026-12-22");
+  assert.equal(toCsv(sales).split("\n").length, sales.length + 1);
+});
+
+test("laporan QRIS: gratis sampai Rp100.000 per transaksi, 0,7% di atasnya", () => {
+  const sale = { id: "a", at: NOW, channel: "web" as const, mode: "dinein" as const, lines: [], member: false, live: true };
+  const report = qrisReport([
+    { ...sale, pay: "qris", total: MDR.free },
+    { ...sale, pay: "qris", total: 200_000 },
+    { ...sale, pay: "tunai", total: 500_000 },
+  ]);
+  assert.deepEqual(report, { count: 2, amount: 300_000, fee: 1400, net: 298_600 });
+});
+
+test("laporan penilaian: rata-rata, sebaran bintang, dan kata yang paling sering", () => {
+  const { room } = through({ ...emptyState(), ready: true }, quiet(), [buy("beli-AA", "latte", 1, { pay: "nanti" })]);
+  const base = room.orders[0]!;
+  const orders = [{ ...base, id: "a", rating: { stars: 5, words: ["enak", "cepat"], at: NOW } }, { ...base, id: "b", rating: { stars: 4, words: ["enak"], at: NOW } }, { ...base, id: "c" }];
+  const sales = salesOn({ orders }, wib(NOW).key, NOW);
+  const report = ratingReport(orders, sales.filter((sale) => sale.live));
+  assert.deepEqual([report.count, report.average, report.stars[4], report.stars[3], report.words[0]], [2, 4.5, 1, 1, ["enak", 2]]);
+  // Riwayat contoh ikut dinilai, dan hasilnya tidak berubah setiap dibuka.
+  const all = ratingReport(orders, sales);
+  assert.ok(all.count > report.count && all.average > 4);
+  assert.deepEqual(all, ratingReport(orders, sales));
+});
+
+test("data tersimpan: bentuk rusak diganti keadaan kosong, bentuk yang benar kembali utuh", () => {
+  assert.equal(revive("bukan json").cart.length, 0);
+  assert.equal(revive(null).member, null);
+  const state = setMeta(addToCart({ ...emptyState(), ready: true }, "latte", 2), { mode: "dinein", table: "T3", name: "Avalon" });
+  const back = revive(JSON.stringify(personalOf(state)));
+  assert.deepEqual([back.cart[0]!.qty, back.meta.table, back.meta.name], [2, "T3", "Avalon"]);
+});
+
+test("perkiraan tunggu naik mengikuti antrean", () => {
+  assert.ok(waitMinutes({ open: 5 }) > waitMinutes({ open: 0 }));
+  assert.ok(waitMinutes({ open: 99 }) <= 40);
+});
+
+test("sesi: kode sendiri tetap, tamu ikut kode di QR, lalu kembali setelah lama tidak dipakai", () => {
+  const own = reviveSession(null, NOW);
+  assert.match(own.own, /^[2-9A-HJKMNP-Z]{6}$/);
+  const visit = joinSession(own, "k7m2qx", true, NOW);
+  assert.deepEqual([visit.code, visit.own, visit.guest], ["K7M2QX", own.own, true]);
+  assert.equal(joinSession(own, "salah!", true, NOW), own);
+  assert.equal(joinSession(own, own.own, true, NOW).guest, false, "QR milik sendiri tidak menyembunyikan layar staf");
+  const raw = JSON.stringify(visit);
+  assert.equal(reviveSession(raw, NOW + 1000).code, "K7M2QX");
+  assert.deepEqual([reviveSession(raw, NOW + VISIT_MS + 1).code, reviveSession(raw, NOW + VISIT_MS + 1).guest], [own.own, false]);
+  assert.match(newDevice(), /^[A-Z0-9]{16}$/);
+});
+
+test("tautan QR: pendek, dan hanya membuka halaman yang dikenal", () => {
+  const open = (link: string) => expandLink(new URL(link).pathname);
+  assert.equal(open(tableLink("https://cafe.contoh", "id", "K7M2QX", "T3")), "/menu?meja=T3&sesi=K7M2QX");
+  assert.equal(open(payLink("https://cafe.contoh", "id", "K7M2QX", "ABC234")), "/bayar?kode=ABC234&sesi=K7M2QX");
+  assert.equal(open(screenLink("https://cafe.contoh", "id", "K7M2QX", "dapur")), "/dapur?sesi=K7M2QX");
+  assert.equal(open(pickupLink("https://cafe.contoh", "id", "K7M2QX")), "/menu?ambil=1&sesi=K7M2QX");
+  assert.equal(tableLink("https://cafe.contoh", "en", "K7M2QX", "T3"), "https://cafe.contoh/en/m/K7M2QX/T3");
+  for (const path of ["/m/K7M2QX/zzz", "/s/K7M2QX/admin", "/b/../x", "/m/K7M2QX/T3/lagi", "/menu"]) assert.equal(expandLink(path), null, path);
+});
+
+test("pengumuman: angka dibaca lengkap, dan pesanan contoh tidak pernah berbunyi", () => {
+  assert.equal(terbilang(76_500), "tujuh puluh enam ribu lima ratus");
+  assert.equal(terbilang(1_111_000), "satu juta seratus sebelas ribu");
+  assert.equal(terbilang(10_019), "sepuluh ribu sembilan belas");
+  const entry = { id: 1, at: NOW, kind: "paid" as const, ref: "x", no: 12, table: "T3", amount: 76_500, pay: "qris" as const, channel: "web" as const, mode: "dinein" as const };
+  assert.equal(alertFor(entry, "kasir", "id")!.say, "Pembayaran diterima, tujuh puluh enam ribu lima ratus rupiah, meja T tiga.");
+  assert.equal(alertFor(entry, "dapur", "id")!.say, "Pesanan baru, meja T tiga.");
+  assert.equal(alertFor({ ...entry, sim: true }, "kasir", "id"), null);
+  for (const kind of ["seat", "order", "scan", "part", "paid", "making", "ready", "done", "void", "call", "rating", "soldout", "back"] as const) {
+    for (const lang of ["id", "en"] as const) {
+      const news = describeFeed({ ...entry, kind, item: "latte", stars: 5, count: 1, call: "bon" }, lang);
+      assert.ok(news.title.length > 3 && news.text.length > 2 && !/undefined|NaN/.test(news.title + news.text), `${kind} ${lang}: ${news.title}`);
+    }
   }
-  assert.equal(state.orders.length, 160);
-  assert.ok(state.orders.some((order) => order.id === mine.order!.id), "pesanan pengunjung tidak ikut terbuang");
-});
-
-test("promo pesanan pertama hanya sekali, dan kembali berlaku kalau pesanannya batal", () => {
-  let state = setMeta(addToCart(emptyState(), "kopi-susu-aren", 3), { mode: "dinein", table: "T1", promo: "KENALAN" });
-  assert.equal(usedPromo(state, "KENALAN"), false);
-  const first = checkout(state, "qris", NOW);
-  assert.ok(first.order!.discount > 0);
-  assert.equal(usedPromo(first.state, "kenalan"), true);
-  assert.equal(usedPromo(first.state, "RAMEAN"), false);
-  state = setMeta(addToCart(first.state, "kopi-susu-aren", 3), { mode: "dinein", table: "T1", promo: "KENALAN" });
-  assert.equal(checkout(state, "qris", NOW + 60_000).order!.discount, 0);
-  assert.equal(usedPromo(voidOrder(first.state, first.order!.id, NOW + 1000), "KENALAN"), false);
-});
-
-test("pembatalan: stempel ditarik, minuman gratis dikembalikan", () => {
-  let state = joinMember(emptyState(), { name: "Rani", phone: "0812-0000-0000", birthMonth: 5 }, NOW);
-  const before = state.member!;
-  state = setMeta(addToCart(state, "kopi-susu-aren", 2), { mode: "dinein", table: "T1" });
-  const made = checkout(state, "qris", NOW);
-  assert.equal(made.state.member!.lifetime, before.lifetime + 2);
-  const back = voidOrder(made.state, made.order!.id, NOW + 1000);
-  assert.equal(back.orders[0]!.status, "void");
-  assert.deepEqual([back.member!.stamps, back.member!.rewards, back.member!.lifetime], [before.stamps, before.rewards, before.lifetime]);
-  // Membatalkan dua kali tidak menarik stempel dua kali.
-  assert.equal(voidOrder(back, made.order!.id, NOW + 2000), back);
-});
-
-test("pesanan kemarin yang tertinggal ditutup sendiri", () => {
-  let state = setAutoKitchen(emptyState(), false);
-  const evening = atWib("2026-12-28", 21, 30);
-  const paid = createOrder(state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T1", pay: "qris" }, evening);
-  const unpaid = createOrder(paid.state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "dinein", table: "T2", pay: "nanti" }, evening);
-  const next = createOrder(unpaid.state, { channel: "web", lines: [makeLine("espresso", 1)!], mode: "pickup", pickupAt: "07:15", pickupNext: true, pay: "qris" }, evening);
-  state = tick(next.state, atWib("2026-12-29", 7, 0));
-  const status = (id: string) => state.orders.find((order) => order.id === id)!.status;
-  assert.equal(status(paid.order!.id), "done");
-  assert.equal(status(unpaid.order!.id), "void");
-  assert.notEqual(status(next.order!.id), "done", "pesanan untuk pagi ini masih menunggu diambil");
 });
